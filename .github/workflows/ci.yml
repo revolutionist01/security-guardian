@@ -56,20 +56,25 @@ jobs:
           (cd "$tools_dir" && echo "84101204e5b8013c9a8d7251766aebdef3e7fa1a3ef040cde44d65b48b8c4056  $archive.tgz" | shasum -a 256 -c -)
           tar -xzf "$tools_dir/$archive.tgz" -C "$tools_dir" "$archive/cargo-audit"
           "$tools_dir/$archive/cargo-audit" audit --file Cargo.lock
-      - name: Hash the tested Windows binary
+      - name: Hash the tested Windows binaries
         if: runner.os == 'Windows' && github.event_name != 'pull_request'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "$env:CARGO_TARGET_DIR/debug/sg-scan.exe" dist/sg-scan.exe
-          $digest = (Get-FileHash dist/sg-scan.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content dist/SHA256SUMS.txt "$digest  sg-scan.exe" -Encoding ascii
+          Copy-Item "$env:CARGO_TARGET_DIR/debug/sg-worker.exe" dist/sg-worker.exe
+          $lines = foreach ($file in 'sg-scan.exe','sg-worker.exe') {
+            $digest = (Get-FileHash "dist/$file" -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$digest  $file"
+          }
+          Set-Content dist/SHA256SUMS.txt $lines -Encoding ascii
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Windows' && github.event_name != 'pull_request'
         with:
           name: sg-scan-windows-x64-${{ github.sha }}
           path: |
             dist/sg-scan.exe
+            dist/sg-worker.exe
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7

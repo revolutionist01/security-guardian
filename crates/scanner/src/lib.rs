@@ -1,5 +1,6 @@
 //! Read-only, on-demand scanning for Security Guardian.
 mod fs_guard;
+pub use fs_guard::scopes_overlap;
 pub mod rules;
 pub use scan::Item;
 mod scan;

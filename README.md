@@ -40,4 +40,22 @@ cargo build --workspace --locked
 
 ## Windows 验证
 
-`main` 的代码变更和相关 PR 在 macOS ARM64 与 Windows Server 2022 x64 上构建并测试。主分支或手动运行的 Windows 作业成功后，可从对应运行下载开发版 `sg-scan.exe` 和 `SHA256SUMS.txt`，保留 7 天。Windows 11 实机验收单独记录。[GitHub Actions](https://github.com/revolutionist01/security-guardian/actions/workflows/ci.yml)
+`main` 的代码变更和相关 PR 在 macOS ARM64 与 Windows Server 2022 x64 上构建并测试。主分支或手动运行的 Windows 作业成功后，可从对应运行下载开发版 `sg-scan.exe`、`sg-worker.exe` 和 `SHA256SUMS.txt`，保留 7 天。Windows 11 实机验收单独记录。[GitHub Actions](https://github.com/revolutionist01/security-guardian/actions/workflows/ci.yml)
+
+## 保存和恢复扫描作业
+
+`sg-worker` 是普通用户权限下的前台程序。每个状态目录保存一个 SQLite 数据库，只允许一个工作进程同时写入。从项目根目录可直接运行以下无害示例。
+
+```sh
+. scripts/project-env.sh
+cargo build --workspace --locked
+worker="$CARGO_TARGET_DIR/debug/sg-worker"
+"$worker" .local/demo-state init-demo
+"$worker" .local/demo-state activate crates/scanner/fixtures
+"$worker" .local/demo-state scan crates/scanner/fixtures/known.txt
+"$worker" .local/demo-state status 1
+```
+
+最后一条命令中的 1 适用于全新状态目录，重复运行时应使用报告返回的 job_id。扫描输出包含作业号和 JSON 报告。测试特征命中返回 1；全新状态目录中没有规则时，只记录文件指纹并返回 2。进程在提交结果前退出，下一次打开状态目录时，遗留的 running 作业会标记为 interrupted。
+
+使用开发者自己的规则时，可在新的专用状态目录运行 `init-key PUBLIC_KEY_HEX` 固定 Ed25519 公钥，再 `activate PACK_DIR`。开发通道名为 development，示例通道为 test-only。状态目录应由当前用户独占，并与扫描目标分开。该前台程序尚未注册为 Windows 服务。

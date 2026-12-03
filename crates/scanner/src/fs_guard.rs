@@ -139,6 +139,31 @@ pub fn parent_of(path: &Path) -> Result<(Dir, Option<&OsStr>), Failure> {
     Ok((dir, leaf))
 }
 
+fn identity(path: &Path) -> Result<(u64, u64), Failure> {
+    let (parent, leaf) = parent_of(path)?;
+    let meta = match leaf {
+        Some(name) => inspect(&parent, name)?,
+        None => parent.dir_metadata()?,
+    };
+    Ok(Stamp::from(&meta)?.id)
+}
+
+/// Check lexical containment and existing identities without resolving target links.
+pub fn scopes_overlap(first: &Path, second: &Path) -> io::Result<bool> {
+    let first = std::path::absolute(first)?;
+    let second = std::path::absolute(second)?;
+    if first.starts_with(&second) || second.starts_with(&first) {
+        return Ok(true);
+    }
+    let contains = |root: &Path, path: &Path| {
+        identity(root).is_ok_and(|id| {
+            path.ancestors()
+                .any(|parent| identity(parent).ok() == Some(id))
+        })
+    };
+    Ok(contains(&first, &second) || contains(&second, &first))
+}
+
 impl From<io::Error> for Failure {
     fn from(error: io::Error) -> Self {
         Self(

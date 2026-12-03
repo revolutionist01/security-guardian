@@ -6,37 +6,11 @@ use sg_scanner::{
 };
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use store::{Result, Store};
 
 const USAGE: &str = "Usage: sg-worker STATE_DIR init-demo | init-key PUBLIC_KEY_HEX | activate PACK_DIR | scan TARGET | status JOB_ID";
-
-fn existing_or_new(path: &Path) -> io::Result<PathBuf> {
-    match path.canonicalize() {
-        Ok(p) => Ok(p),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            let parent = path
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
-            Ok(parent.canonicalize()?.join(path.file_name().ok_or(e)?))
-        }
-        Err(e) => Err(e),
-    }
-}
-
-fn check_scope(dir: &Path, target: &Path) -> Result<()> {
-    let state = existing_or_new(dir)?;
-    let target = match target.canonicalize() {
-        Ok(p) => p,
-        Err(_) => return Ok(()), // Discovery reports the specific file error in JSON.
-    };
-    if target.starts_with(&state) || state.starts_with(&target) {
-        return Err("scan_scope_overlaps_state_directory".into());
-    }
-    Ok(())
-}
 
 fn execute(args: &[OsString]) -> Result<u8> {
     if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
@@ -67,7 +41,9 @@ fn execute(args: &[OsString]) -> Result<u8> {
         }
         (Some("scan"), [target]) => {
             let target = Path::new(target);
-            check_scope(dir, target)?;
+            if sg_scanner::scopes_overlap(dir, target)? {
+                return Err("scan_scope_overlaps_state_directory".into());
+            }
             let mut store = Store::open(dir)?;
             let pack = store.active()?;
             let job = store.start(pack.as_ref())?;

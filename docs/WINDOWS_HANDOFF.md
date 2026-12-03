@@ -32,3 +32,20 @@ $LASTEXITCODE
 ```
 
 确认 `rustc -vV` 的 host 为 `x86_64-pc-windows-msvc`。最后一条扫描预期返回 1 并报告模拟命中。在临时测试树覆盖 NTFS junction、无权读取的文件、相同内容的文件替换、长路径以及 Defender 共存。对不可用的文件系统或权限记录实际错误。服务、ETW、ACL IPC 与隔离恢复尚待实现；真实样本测试需另行授权、使用独立可回滚虚拟机并按设计隔离。回传 Windows build、Rust 版本、分支和 SHA、命令、通过/失败/跳过数，以及脱敏后的首个失败原因。将 CI、实机和虚拟机结果分栏记录。
+
+### Windows 11 实机验收记录
+
+1. 记录 Windows build、文件系统、普通用户权限、Defender 状态及 `git rev-parse HEAD`。先运行上述测试，保存通过、失败、跳过数。
+2. 在新的、仅当前用户可写的状态目录验证前台 worker。执行以下命令，用实际返回的 job_id 查询。确认文件哈希、规则标识和作业状态一致。
+
+   ```powershell
+   $worker = Join-Path $env:CARGO_TARGET_DIR 'debug/sg-worker.exe'
+   & $worker .local/demo-state init-demo
+   & $worker .local/demo-state activate crates/scanner/fixtures
+   & $worker .local/demo-state scan crates/scanner/fixtures/known.txt
+   & $worker .local/demo-state status 1
+   ```
+
+3. 在本地 NTFS 临时树覆盖 junction、拒绝读取、父目录或文件替换、普通长路径，以及开发版与 Defender 同时启用。长路径策略、扩展路径前缀和文件身份差异应记录实际结果。使用无害样本。
+4. 在测试专用状态目录中断前台 worker，重启后确认旧作业为 interrupted、无部分结果，并可发起新作业。实际断电试验留给可回滚的隔离虚拟机。不要对日常主机强制断电。
+5. 回传系统 build、提交 SHA、命令、退出码及脱敏证据。服务注册、服务账号、Named Pipe 调用者鉴权和系统 DACL 验收属于后续 Windows 开发。
