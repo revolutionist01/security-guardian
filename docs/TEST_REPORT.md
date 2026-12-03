@@ -2,10 +2,14 @@
 
 | 环境 | 实际结果 |
 | --- | --- |
-| macOS ARM64 | 2026-12-03，8 项 Rust 单元测试与 11 项 CLI、SQLite 测试通过。Windows DACL 用例按平台跳过。 |
-| Mac 上的 Windows 目标类型检查 | x86_64-pc-windows-msvc 的两个 crate 及测试编译检查通过。 |
-| GitHub 托管 macOS 和 Windows x64 | 已配置双平台工作流，首轮运行待记录。 |
+| 本机 macOS ARM64 | `4a9b39a` 通过 `scripts/verify.sh`。10 项 Rust 与 15 项 Python 测试通过，1 项 Windows 权限用例跳过。Cargo.lock 审计覆盖 85 个包，未命中当次公告。 |
+| Mac 上的 Windows 目标类型检查 | 首版扫描库和 CLI 已通过 x86_64-pc-windows-msvc 类型检查。 |
+| 首版 macOS 与 Windows x64 | `c279005` 的 [双平台工作流](https://github.com/revolutionist01/security-guardian/actions/runs/47080323937) 通过。 |
+| 最新托管 macOS | `4a9b39a` 的 macOS 作业通过。 |
+| 最新托管 Windows Server 2022 x64 | `4a9b39a` 构建、Clippy 和 9 项 Rust 测试通过。16 项 Python 测试中，13 项通过、2 项 POSIX 专项跳过、1 项旧库迁移失败。 |
 | Windows 11 实机与隔离虚拟机 | 尚待验证。 |
+
+[最新复验记录](https://github.com/revolutionist01/security-guardian/actions/runs/47096131575) 中，前台进程被终止后的恢复、规则包激活、结果落库和 NTFS DACL 拒绝读取均已通过。失败点为 `test_v1_migration_and_foreign_db` 的已知 v1 库升级步骤，执行器返回 `unknown_database_schema` 和退出码 64。该次运行未上传 Windows 开发包。[前一次运行](https://github.com/revolutionist01/security-guardian/actions/runs/47095551551) 的 Windows Clippy 警告已在本次修正。
 
 ## 可复现检查
 
