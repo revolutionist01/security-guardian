@@ -1,0 +1,116 @@
+"""Exercise the operable worker and its on-disk contract under ordinary user privileges."""
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
+WORKER = (TARGET / "debug" / ("sg-worker.exe" if os.name == "nt" else "sg-worker")).resolve()
+FIXTURES = ROOT / "crates/scanner/fixtures"
+
+
+class Worker(unittest.TestCase):
+    def setUp(self):
+        work = ROOT / ".local/test-work"
+        work.mkdir(parents=True, exist_ok=True)
+        self.temp = tempfile.TemporaryDirectory(dir=work)
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.state = self.base / "state"
+        self.db = self.state / "jobs.sqlite3"
+
+    def run_worker(self, *args, code=0):
+        proc = subprocess.run([WORKER, self.state, *args], capture_output=True, timeout=30)
+        self.assertEqual(proc.returncode, code, (proc.stderr, proc.stdout))
+        if code == 64:
+            self.assertFalse(proc.stdout)
+            return proc.stderr.decode().strip()
+        return json.loads(proc.stdout)
+
+    def test_persists_results_and_keeps_last_verified_pack(self):
+        sample = FIXTURES / "known.txt"
+        before = self.run_worker("scan", sample, code=2)
+        self.assertEqual(before["report"]["summary"], {"Unsupported": 1})
+        self.run_worker("init-demo")
+        self.run_worker("activate", FIXTURES)
+        bad = self.base / "invalid"
+        shutil.copytree(FIXTURES, bad)
+        with (bad / "rules.json").open("ab") as f:
+            f.write(b" ")
+        self.assertIn("payload_mismatch", self.run_worker("activate", bad, code=64))
+        after = self.run_worker("scan", sample, code=1)
+        self.assertEqual(after["report"]["summary"], {"Malicious": 1})
+        status = self.run_worker("status", str(after["job_id"]))
+        self.assertEqual((status["state"], status["finding_count"], status["rule_pack"]),
+                         ("completed", 1, "test-only/1"))
+        conn = sqlite3.connect(self.db)
+        self.addCleanup(conn.close)
+        row = conn.execute("SELECT verdict,sha256,rule_id FROM finding WHERE job_id=?",
+                           (after["job_id"],)).fetchone()
+        self.assertEqual(row, ("Malicious", after["report"]["items"][0]["sha256"], "SG-DEMO-KNOWN"))
+        conn.execute("UPDATE active_pack SET payload=?", (b"[]",))
+        conn.commit()
+        self.assertIn("payload_mismatch", self.run_worker("scan", sample, code=64))
+        self.assertEqual(conn.execute("SELECT count(*) FROM scan_job").fetchone()[0], 2)
+
+    def test_v1_migration_and_foreign_db(self):
+        self.state.mkdir(mode=0o700)
+        conn = sqlite3.connect(self.db)
+        conn.executescript((ROOT / "migrations/001_foundation.sql").read_text())
+        conn.execute("INSERT INTO scan_job(id,state) VALUES (9,'running')")
+        conn.commit()
+        conn.close()
+        self.assertEqual(self.run_worker("status", "9")["state"], "interrupted")
+        conn = sqlite3.connect(self.db)
+        self.assertEqual(conn.execute("PRAGMA user_version").fetchone(), (2,))
+        conn.close()
+        self.state = self.base / "foreign"
+        self.state.mkdir(mode=0o700)
+        foreign = self.state / "jobs.sqlite3"
+        conn = sqlite3.connect(foreign)
+        conn.executescript("CREATE TABLE unrelated(a); PRAGMA user_version=1;")
+        conn.close()
+        previous = foreign.read_bytes()
+        self.assertIn("unknown_database_schema", self.run_worker("init-demo", code=64))
+        self.assertEqual(foreign.read_bytes(), previous)
+
+    def test_killed_worker_recovers_without_partial_findings(self):
+        # The durable start event precedes hashing. Four bounded sparse files keep
+        # the worker busy while the parent terminates this particular child.
+        samples = self.base / "samples"
+        samples.mkdir()
+        for i in range(4):
+            with (samples / str(i)).open("wb") as f:
+                f.truncate(64 * 1024 * 1024)
+        with subprocess.Popen([WORKER, self.state, "scan", samples],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+            try:
+                event = json.loads(child.stderr.readline())
+                self.assertEqual(event["event"], "job_started")
+                child.kill()
+                child.communicate(timeout=10)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.communicate()
+        status = self.run_worker("status", str(event["job_id"]))
+        self.assertEqual((status["state"], status["finding_count"]), ("interrupted", 0))
+        scanned = self.run_worker("scan", FIXTURES / "known.txt", code=2)
+        self.assertGreater(scanned["job_id"], event["job_id"])
+
+    def test_rejects_overlapping_scope_and_untrusted_pack(self):
+        self.assertIn("scan_scope_overlaps", self.run_worker("scan", self.base, code=64))
+        self.assertFalse(self.db.exists())
+        self.assertIn("initialize_trust_first", self.run_worker("activate", FIXTURES, code=64))
+        self.run_worker("init-demo")
+        self.assertIn("scan_scope_overlaps", self.run_worker("scan", self.db, code=64))
+        bad = self.base / "oversize"
+        shutil.copytree(FIXTURES, bad)
+        with (bad / "manifest.json").open("wb") as f:
+            f.truncate(16385)
+        self.assertIn("invalid_pack_member", self.run_worker("activate", bad, code=64))

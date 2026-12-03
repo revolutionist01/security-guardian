@@ -11,7 +11,7 @@ use std::{
 use crate::{
     Failure, Verdict,
     fs_guard::{self, Stamp},
-    rules::Rules,
+    rules::{Channel, VerifiedPack},
 };
 
 const MAX_FILE: u64 = 64 * 1024 * 1024;
@@ -21,16 +21,16 @@ const MAX_DEPTH: usize = 32;
 
 #[derive(Serialize)]
 pub struct Item {
-    path: String,
+    pub path: String,
     pub verdict: Verdict,
-    reason: &'static str,
-    sha256: Option<String>,
-    rule_id: Option<String>,
+    pub reason: &'static str,
+    pub sha256: Option<String>,
+    pub rule_id: Option<String>,
 }
 
 struct Scan<'a> {
     root: &'a Path,
-    rules: Option<&'a Rules>,
+    rules: Option<&'a VerifiedPack>,
     items: Vec<Item>,
     read_left: u64,
     visited: usize,
@@ -38,7 +38,7 @@ struct Scan<'a> {
     deadline: Instant,
 }
 
-pub fn run(root: &Path, rules: Option<&Rules>) -> Vec<Item> {
+pub fn run(root: &Path, rules: Option<&VerifiedPack>) -> Vec<Item> {
     let mut scan = Scan {
         root,
         rules,
@@ -150,10 +150,12 @@ impl Scan<'_> {
         let mut file = fs_guard::open_regular(dir, name, &stamp)?;
         let digest = hash(&mut file, meta.len(), &mut self.read_left, self.deadline)?;
         validate_end(&stamp, &file, || self.current(display))?;
-        let matched = self.rules.and_then(|rules| rules.get(&digest));
-        let (verdict, reason) = match (self.rules, matched) {
-            (_, Some(rule)) => (rule.verdict, "demo_exact_hash_match"),
-            (Some(_), None) => (Verdict::Clean, "no_match_in_demo_hash_set"),
+        let matched = self.rules.and_then(|rules| rules.rules.get(&digest));
+        let (verdict, reason) = match (self.rules.map(|p| p.channel), matched) {
+            (Some(Channel::Demo), Some(rule)) => (rule.verdict, "demo_exact_hash_match"),
+            (_, Some(rule)) => (rule.verdict, "exact_hash_match"),
+            (Some(Channel::Demo), None) => (Verdict::Clean, "no_match_in_demo_hash_set"),
+            (Some(Channel::Development), None) => (Verdict::Clean, "no_match_in_hash_set"),
             (None, _) => (Verdict::Unsupported, "no_detection_rules"),
         };
         self.items.push(Item {

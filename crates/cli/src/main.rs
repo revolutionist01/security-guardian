@@ -1,4 +1,4 @@
-use sg_scanner::{RuleMode, Verdict, scan_path};
+use sg_scanner::{RuleMode, scan_path};
 use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::path::Path;
@@ -33,14 +33,7 @@ fn execute() -> Result<u8, String> {
         RuleMode::FingerprintOnly
     };
     let report = scan_path(Path::new(&target), mode)?;
-    let mut status = 0;
-    for verdict in report.summary.keys() {
-        status |= match verdict {
-            Verdict::Clean => 0,
-            Verdict::Malicious | Verdict::Suspicious => 1,
-            Verdict::Error | Verdict::Skipped | Verdict::Unsupported => 2,
-        };
-    }
+    let status = report.exit_code();
     let mut out = io::BufWriter::new(io::stdout().lock());
     serde_json::to_writer(&mut out, &report).map_err(|e| e.to_string())?;
     out.write_all(b"\n")
