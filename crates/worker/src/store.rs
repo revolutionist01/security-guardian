@@ -5,7 +5,7 @@ use sg_scanner::{
     rules::{Channel, SignedPack, VerifiedPack, validate_root},
     unix_time,
 };
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::{io, path::Path, time::Duration};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -20,13 +20,14 @@ pub struct Store {
 
 impl Store {
     pub fn open(dir: &Path) -> Result<Self> {
-        let mut builder = DirBuilder::new();
         #[cfg(unix)]
-        {
+        let created = {
             use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        match builder.create(dir) {
+            fs::DirBuilder::new().mode(0o700).create(dir)
+        };
+        #[cfg(not(unix))]
+        let created = fs::create_dir(dir);
+        match created {
             Ok(()) => (),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
             Err(e) => return Err(e.into()),
