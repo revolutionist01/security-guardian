@@ -1,0 +1,9 @@
+{
+  "channel": "test-only",
+  "expires_at": 1893456000,
+  "length": 295,
+  "schema": 1,
+  "sha256": "3ad44bc63f73b623712a894432f7fad7e56964062698fee9cb1510c8e4d353ff",
+  "valid_from": 1767225600,
+  "version": 1
+}

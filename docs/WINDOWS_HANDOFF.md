@@ -1,0 +1,34 @@
+# Windows Codex 开发与验证交接
+
+Windows 的首要任务是从公开仓库检出正式项目，在 Windows 11 x64 上运行与 CI 相同的测试，记录机器、提交和结果。新建的项目文件均保存在本机指定的 antimw 目录。
+
+## 一　取得项目
+
+首次使用时，从目标父目录执行 `gh repo clone revolutionist01/security-guardian antimw`，再进入 `antimw`。已有工作树时，先确认仓库根目录、origin、当前分支和未提交修改，再 fetch 并按分支关系快进同步。若目录内有其他文件，保留它们并检查来源。
+
+## 二　Windows 环境及验证
+
+按现有安装情况补齐 Git、GitHub CLI、Rustup stable x64 MSVC（CI 固定 1.100.1）、Visual Studio Build Tools 的 Desktop development with C++ 与 Windows SDK。保持 Defender 启用。Python 3 用于黑盒与 SQLite 测试。前端出现后再配置 Node LTS、pnpm 和 WebView2；此阶段无需 WDK。
+
+以下命令在本地 antimw 根目录执行。使用普通用户、无害测试数据和本地 NTFS 目录。先确保测试失败可见，再记录摘要。
+
+```powershell
+$root = (Get-Location).Path
+$env:CARGO_HOME = Join-Path $root '.local\cargo'
+$env:CARGO_TARGET_DIR = Join-Path $root '.local\target'
+$env:TEMP = Join-Path $root '.local\tmp'
+$env:TMP = $env:TEMP
+$env:PYTHONDONTWRITEBYTECODE = '1'
+New-Item -ItemType Directory -Force $env:TEMP | Out-Null
+rustc -vV
+rustup show active-toolchain
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+cargo build --locked --workspace
+python -m unittest discover -s tests -v
+& "$env:CARGO_TARGET_DIR\debug\sg-scan.exe" --demo-rules crates/scanner/fixtures/known.txt
+$LASTEXITCODE
+```
+
+确认 `rustc -vV` 的 host 为 `x86_64-pc-windows-msvc`。最后一条扫描预期返回 1 并报告模拟命中。在临时测试树覆盖 NTFS junction、无权读取的文件、相同内容的文件替换、长路径以及 Defender 共存。对不可用的文件系统或权限记录实际错误。服务、ETW、ACL IPC 与隔离恢复尚待实现；真实样本测试需另行授权、使用独立可回滚虚拟机并按设计隔离。回传 Windows build、Rust 版本、分支和 SHA、命令、通过/失败/跳过数，以及脱敏后的首个失败原因。将 CI、实机和虚拟机结果分栏记录。

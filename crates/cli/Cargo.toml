@@ -1,0 +1,9 @@
+[package]
+name = "sg-scan"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+sg-scanner = { path = "../scanner" }
+serde_json.workspace = true

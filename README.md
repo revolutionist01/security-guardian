@@ -1,0 +1,43 @@
+# Security Guardian
+
+Security Guardian is a Windows-first anti-malware research project. Its first command-line milestone performs read-only file discovery, SHA-256 fingerprinting, and offline verification of a signed demonstration rule pack. The two included fixtures are harmless text. Each JSON report records the detection coverage and any files that could not be examined.
+
+面向 Windows 11 的反恶意软件研究项目。Foundation 阶段提供只读命令行工具 `sg-scan`，可扫描单个文件或目录，输出 SHA-256、检测覆盖范围和 JSON 报告。随附的签名规则包仅含两条无害测试特征。
+
+`crates/scanner/` 实现文件发现、身份复核、规则校验和扫描报告；`crates/cli/` 提供命令行入口；`migrations/` 与 `tests/` 保存 SQLite 初始模式和跨平台验收用例。
+
+## 运行第一个扫描
+
+在 Mac 终端进入本目录，执行如下命令。第一次构建会下载锁文件中的依赖，之后扫描可离线运行。
+
+```sh
+. scripts/project-env.sh
+cargo build --workspace --locked
+"$CARGO_TARGET_DIR/debug/sg-scan" --demo-rules crates/scanner/fixtures/known.txt
+```
+
+这次扫描读取一份无害文本，预期退出码为 1，JSON 中有 `rule_pack=test-only/1`、`verdict=Malicious` 和规则 `SG-DEMO-KNOWN`。去掉 `--demo-rules` 后，同一文件仍产生 SHA-256，结果为 `Unsupported / no_detection_rules`，退出码为 2。可以把最后一个参数换成本地普通文件或目录。在终端查看或将输出重定向到本目录的 `.local/`。路径以扫描目标为基点，单文件目标用 `.` 表示。
+
+| 退出码 | 含义 |
+| --- | --- |
+| 0 | 已启用测试包，所有结果均为 Clean；或成功显示帮助 |
+| 1 | 有测试特征命中 |
+| 2 | 有未覆盖、跳过或出错的项目 |
+| 3 | 同时有命中和不完整项 |
+| 64 | 参数、规则校验、时钟或报告输出失败，不能使用这次输出 |
+
+`scripts/verify.sh` 会运行格式、Clippy、Rust 测试、CLI 黑盒测试、SQLite 事务测试、Actions 语法检查和依赖审计。依赖审计需要访问 RustSec。优先从下列记录继续工作。
+
+| 记录 | 用途 |
+| --- | --- |
+| [Mac 环境](docs/ENVIRONMENT_SETUP_MAC.md) | 工具位置、版本、验证和 GitHub 授权 |
+| [迁移与 Windows Codex 交接](docs/WINDOWS_HANDOFF.md) | 在备用机上定位原仓库、保存未提交内容、验证 Windows x64 |
+| [架构与威胁边界](docs/ARCHITECTURE.md) | 设计基线、模块契约、检测范围和后续服务边界 |
+| [路线与开发记录](docs/DEVELOPMENT_LOG.md) | 恢复优先级、验收缺口与本次交付 |
+| [测试报告](docs/TEST_REPORT.md) | 实际运行的测试与各平台证据 |
+
+设计基线 v1.2（2026-11-19）及原任务书保存在主工作站的 `docs/reference/`。该目录和 `.local/` 仅在本地使用。
+
+## Windows 验证
+
+`main` 的代码变更和相关 PR 在 macOS ARM64 与 Windows Server 2022 x64 上构建并测试。主分支或手动运行的 Windows 作业成功后，可从对应运行下载开发版 `sg-scan.exe` 和 `SHA256SUMS.txt`，保留 7 天。Windows 11 实机验收单独记录。[GitHub Actions](https://github.com/revolutionist01/security-guardian/actions/workflows/ci.yml)

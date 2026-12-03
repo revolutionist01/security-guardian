@@ -1,0 +1,75 @@
+name: Scanner CI
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &build_paths
+      - "Cargo.*"
+      - "crates/**"
+      - "migrations/**"
+      - "tests/**"
+      - "scripts/**"
+      - ".gitattributes"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths: *build_paths
+permissions:
+  contents: read
+concurrency:
+  group: scanner-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      CARGO_HOME: ${{ github.workspace }}/.local/cargo
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.local/target
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --locked --all-targets -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build --workspace --locked
+      - run: python -m unittest discover -s tests -v
+      - name: Audit locked Rust dependencies
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="cargo-audit-aarch64-apple-darwin-v0.23.0"
+          tools_dir="$GITHUB_WORKSPACE/.local/ci-tools"
+          mkdir -p "$tools_dir"
+          test "$(uname -m)" = "arm64"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/$archive.tgz" \
+            -o "$tools_dir/$archive.tgz"
+          (cd "$tools_dir" && echo "84101204e5b8013c9a8d7251766aebdef3e7fa1a3ef040cde44d65b48b8c4056  $archive.tgz" | shasum -a 256 -c -)
+          tar -xzf "$tools_dir/$archive.tgz" -C "$tools_dir" "$archive/cargo-audit"
+          "$tools_dir/$archive/cargo-audit" audit --file Cargo.lock
+      - name: Hash the tested Windows binary
+        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "$env:CARGO_TARGET_DIR/debug/sg-scan.exe" dist/sg-scan.exe
+          $digest = (Get-FileHash dist/sg-scan.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content dist/SHA256SUMS.txt "$digest  sg-scan.exe" -Encoding ascii
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        with:
+          name: sg-scan-windows-x64-${{ github.sha }}
+          path: |
+            dist/sg-scan.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7

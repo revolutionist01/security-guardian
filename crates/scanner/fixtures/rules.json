@@ -1,0 +1,12 @@
+[
+  {
+    "id": "SG-DEMO-KNOWN",
+    "sha256": "b04bb7dae9dcf91b32c84bf56a363577662833179d05ef9dff61feaeffe4231c",
+    "verdict": "Malicious"
+  },
+  {
+    "id": "SG-DEMO-REVIEW",
+    "sha256": "435741554b8cbc27df91553aebb06684377b2b11a3297aa917ec04deb33d85c7",
+    "verdict": "Suspicious"
+  }
+]
