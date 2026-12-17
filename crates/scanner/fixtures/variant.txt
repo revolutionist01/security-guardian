@@ -1,0 +1,4 @@
+Security Guardian harmless fixture: revised worksheet
+lesson=pattern-matching
+version=revised
+This extra line changes the fingerprint.

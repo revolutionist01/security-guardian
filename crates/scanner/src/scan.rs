@@ -9,8 +9,9 @@ use std::{
 };
 
 use crate::{
-    Failure, Verdict,
+    Failure, Verdict, YaraEvidence,
     fs_guard::{self, Stamp},
+    patterns::PatternScanner,
     rules::{Channel, VerifiedPack},
 };
 
@@ -26,11 +27,14 @@ pub struct Item {
     pub reason: &'static str,
     pub sha256: Option<String>,
     pub rule_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub yara: Option<YaraEvidence>,
 }
 
 struct Scan<'a> {
     root: &'a Path,
     rules: Option<&'a VerifiedPack>,
+    patterns: Option<PatternScanner<'a>>,
     items: Vec<Item>,
     read_left: u64,
     visited: usize,
@@ -42,6 +46,9 @@ pub fn run(root: &Path, rules: Option<&VerifiedPack>) -> Vec<Item> {
     let mut scan = Scan {
         root,
         rules,
+        patterns: rules
+            .and_then(|pack| pack.patterns.as_ref())
+            .map(|p| p.scanner()),
         items: Vec::new(),
         read_left: MAX_JOB,
         visited: 0,
@@ -86,6 +93,7 @@ impl Scan<'_> {
             reason,
             sha256: None,
             rule_id: None,
+            yara: None,
         });
     }
 
@@ -148,12 +156,32 @@ impl Scan<'_> {
         }
         let stamp = Stamp::from(&meta)?;
         let mut file = fs_guard::open_regular(dir, name, &stamp)?;
-        let digest = hash(&mut file, meta.len(), &mut self.read_left, self.deadline)?;
+        // Hash and match the very same bytes from the guarded handle. Retain
+        // at most one file and only for jobs with a pattern detector.
+        let mut content = self.patterns.as_ref().map(|_| Vec::new());
+        let digest = hash(
+            &mut file,
+            meta.len(),
+            &mut self.read_left,
+            self.deadline,
+            content.as_mut(),
+        )?;
+        let yara = self
+            .patterns
+            .as_mut()
+            .zip(content.as_deref())
+            .map(|(scanner, bytes)| scanner.inspect(bytes, self.deadline));
         validate_end(&stamp, &file, || self.current(display))?;
         let matched = self.rules.and_then(|rules| rules.rules.get(&digest));
+        let first_pattern = yara.as_ref().and_then(|y| y.matches.first());
         let (verdict, reason) = match (self.rules.map(|p| p.channel), matched) {
             (Some(Channel::Demo), Some(rule)) => (rule.verdict, "demo_exact_hash_match"),
             (_, Some(rule)) => (rule.verdict, "exact_hash_match"),
+            (_, None) if yara.as_ref().is_some_and(|y| y.error.is_some()) => {
+                (Verdict::Error, "yara_scan_incomplete")
+            }
+            (_, None) if first_pattern.is_some() => (Verdict::Suspicious, "yara_pattern_match"),
+            (_, None) if yara.is_some() => (Verdict::Clean, "no_enabled_rule_matched"),
             (Some(Channel::Demo), None) => (Verdict::Clean, "no_match_in_demo_hash_set"),
             (Some(Channel::Development), None) => (Verdict::Clean, "no_match_in_hash_set"),
             (None, _) => (Verdict::Unsupported, "no_detection_rules"),
@@ -163,7 +191,10 @@ impl Scan<'_> {
             verdict,
             reason,
             sha256: Some(digest),
-            rule_id: matched.map(|r| r.id.clone()),
+            rule_id: matched
+                .map(|r| r.id.clone())
+                .or_else(|| first_pattern.cloned()),
+            yara,
         });
         Ok(())
     }
@@ -174,7 +205,13 @@ fn hash(
     expected: u64,
     job_left: &mut u64,
     deadline: Instant,
+    mut content: Option<&mut Vec<u8>>,
 ) -> Result<String, Failure> {
+    if let Some(bytes) = content.as_mut() {
+        bytes
+            .try_reserve_exact(expected as usize)
+            .map_err(|_| Failure(Verdict::Skipped, "pattern_buffer_unavailable"))?;
+    }
     let end = deadline.min(Instant::now() + Duration::from_secs(5));
     let mut digest = Sha256::new();
     let mut remaining = expected;
@@ -189,6 +226,9 @@ fn hash(
             return Err(Failure(Verdict::Error, "changed_during_scan"));
         }
         digest.update(&buf[..n]);
+        if let Some(bytes) = content.as_mut() {
+            bytes.extend_from_slice(&buf[..n]);
+        }
         remaining -= n as u64;
         *job_left -= n as u64;
     }
@@ -251,6 +291,7 @@ mod tests {
                 5,
                 &mut 5,
                 Instant::now() + Duration::from_secs(1),
+                None,
             )
             .unwrap();
             if replace {
@@ -301,7 +342,8 @@ mod tests {
                 &mut &b"x"[..],
                 0,
                 &mut 1,
-                Instant::now() + Duration::from_secs(1)
+                Instant::now() + Duration::from_secs(1),
+                None
             ),
             Err(Failure(Verdict::Error, "changed_during_scan"))
         ));
@@ -314,12 +356,13 @@ mod tests {
                 &mut empty,
                 10,
                 &mut 10,
-                Instant::now() + Duration::from_secs(1)
+                Instant::now() + Duration::from_secs(1),
+                None
             ),
             Err(Failure(Verdict::Error, "changed_during_scan"))
         ));
         assert!(matches!(
-            hash(&mut empty, 10, &mut 10, Instant::now()),
+            hash(&mut empty, 10, &mut 10, Instant::now(), None),
             Err(Failure(Verdict::Skipped, "read_timeout"))
         ));
     }

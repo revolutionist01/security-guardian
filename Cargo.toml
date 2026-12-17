@@ -9,3 +9,8 @@ publish = false
 
 [workspace.dependencies]
 serde_json = "1"
+
+# Keep debug symbols for the workspace while limiting the size of the
+# embedded YARA-X runtime and compiler in local and CI debug builds.
+[profile.dev.package."*"]
+debug = 0

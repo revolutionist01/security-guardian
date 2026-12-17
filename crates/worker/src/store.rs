@@ -1,7 +1,7 @@
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::{Value, json};
 use sg_scanner::{
-    Report,
+    Report, YaraEvidence,
     rules::{Channel, SignedPack, VerifiedPack, validate_root},
     unix_time,
 };
@@ -11,6 +11,7 @@ use std::{io, path::Path, time::Duration};
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const FOUNDATION: &str = include_str!("../../../migrations/001_foundation.sql");
 const WORKER: &str = include_str!("../../../migrations/002_worker.sql");
+const YARA: &str = include_str!("../../../migrations/003_yara.sql");
 const APP_ID: i64 = 0x53474731;
 const JOB_QUERY: &str = "SELECT id, state, started_at, finished_at, rule_pack,
     (SELECT count(*) FROM finding WHERE job_id = scan_job.id) FROM scan_job";
@@ -200,7 +201,10 @@ impl Store {
             return Err("job_state_conflict".into());
         }
         {
-            let mut stmt=tx.prepare("INSERT INTO finding(job_id,relative_path,verdict,reason,detector_version,sha256,rule_id) VALUES (?1,?2,?3,?4,?5,?6,?7)")?;
+            let mut stmt = tx.prepare(
+                "INSERT INTO finding(job_id,relative_path,verdict,reason,detector_version,sha256,rule_id,yara_json)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            )?;
             for i in &report.items {
                 stmt.execute(params![
                     job,
@@ -209,7 +213,8 @@ impl Store {
                     i.reason,
                     report.detector,
                     i.sha256,
-                    i.rule_id
+                    i.rule_id,
+                    i.yara.as_ref().map(serde_json::to_string).transpose()?
                 ])?;
             }
         }
@@ -242,7 +247,7 @@ impl Store {
             return Err("job_not_completed".into());
         }
         let mut stmt = self.conn.prepare(
-            "SELECT relative_path, verdict, reason, detector_version, sha256, rule_id
+            "SELECT relative_path, verdict, reason, detector_version, sha256, rule_id, yara_json
              FROM finding WHERE job_id = ?1 ORDER BY id",
         )?;
         let mut rows = stmt.query([id])?;
@@ -250,14 +255,19 @@ impl Store {
         let mut items = Vec::new();
         while let Some(row) = rows.next()? {
             let verdict: String = row.get(1)?;
-            items.push(json!({
+            let mut item = json!({
                 "path": row.get::<_, String>(0)?,
                 "verdict": verdict,
                 "reason": row.get::<_, String>(2)?,
                 "detector": row.get::<_, String>(3)?,
                 "sha256": row.get::<_, Option<String>>(4)?,
                 "rule_id": row.get::<_, Option<String>>(5)?
-            }));
+            });
+            if let Some(data) = row.get::<_, Option<String>>(6)? {
+                let evidence: YaraEvidence = serde_json::from_str(&data)?;
+                item["yara"] = serde_json::to_value(evidence)?;
+            }
+            items.push(item);
             *summary.entry(verdict).or_default() += 1;
         }
         Ok(json!({"schema_version": 1, "job": job, "summary": summary, "items": items}))
@@ -288,7 +298,8 @@ fn migrate(conn: &Connection) -> Result<()> {
     let ver: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     let owner: i64 = conn.query_row("PRAGMA application_id", [], |r| r.get(0))?;
     match (owner, ver) {
-        (APP_ID, 2) => return Ok(()),
+        (APP_ID, 3) => return Ok(()),
+        (APP_ID, 2) => (),
         (0, 0) if schema(conn)?.is_empty() => conn.execute_batch(FOUNDATION)?,
         (0, 1) => {
             let reference = Connection::open_in_memory()?;
@@ -299,7 +310,10 @@ fn migrate(conn: &Connection) -> Result<()> {
         }
         _ => return Err("unknown_database_schema".into()),
     }
-    conn.execute_batch(WORKER)?;
+    if ver < 2 {
+        conn.execute_batch(WORKER)?;
+    }
+    conn.execute_batch(YARA)?;
     Ok(())
 }
 
@@ -313,8 +327,12 @@ mod tests {
         let hash = hex::encode(Sha256::digest(b"worker-test"));
         let payload =
             serde_json::to_vec(&json!([{"id":id,"verdict":"Suspicious","sha256":hash}])).unwrap();
+        sign_payload(key, version, 1, payload)
+    }
+
+    fn sign_payload(key: &SigningKey, version: i64, schema: u32, payload: Vec<u8>) -> SignedPack {
         let now = unix_time().unwrap();
-        let manifest=serde_json::to_vec(&json!({"schema":1,"channel":"development","version":version,"valid_from":now-60,
+        let manifest=serde_json::to_vec(&json!({"schema":schema,"channel":"development","version":version,"valid_from":now-60,
             "expires_at":now+86400,"length":payload.len(),"sha256":hex::encode(Sha256::digest(&payload))})).unwrap();
         let signature = hex::encode(key.sign(&manifest).to_bytes());
         SignedPack {
@@ -374,6 +392,37 @@ mod tests {
         assert_eq!(report.rule_pack.as_deref(), Some("development/2"));
         assert_eq!(report.items[0].reason, "exact_hash_match");
         assert_eq!(report.items[0].rule_id.as_deref(), Some("DEV-B"));
+        assert!(report.items[0].yara.is_none());
+        let payload = serde_json::to_vec(&json!({
+            "hashes": [{"id":"DEV-C", "sha256":hex::encode(Sha256::digest(b"worker-test")), "verdict":"Malicious"}],
+            "yara": r#"rule First { strings: $a = "worker-test" condition: $a }
+                       rule Second { strings: $a = "worker" condition: $a }"#
+        })).unwrap();
+        let combined = sign_payload(&key, 3, 2, payload);
+        assert_eq!(store.activate(&combined).unwrap(), "development/3");
+        let mut changed = combined;
+        changed.payload.push(b' ');
+        assert_eq!(
+            store.activate(&changed).unwrap_err().to_string(),
+            "payload_mismatch"
+        );
+        let invalid = sign_payload(
+            &key,
+            4,
+            2,
+            br#"{"hashes":[],"yara":"rule Broken {"}"#.to_vec(),
+        );
+        assert_eq!(
+            store.activate(&invalid).unwrap_err().to_string(),
+            "invalid_yara_source"
+        );
+        let active = store.active().unwrap().unwrap();
+        assert_eq!(active.version(), 3);
+        let report = sg_scanner::scan_with_pack(&target, Some(&active)).unwrap();
+        let item = &report.items[0];
+        assert_eq!(item.verdict, sg_scanner::Verdict::Malicious);
+        assert_eq!(item.rule_id.as_deref(), Some("DEV-C"));
+        assert_eq!(item.yara.as_ref().unwrap().matches, ["First", "Second"]);
         drop(store);
         fs::remove_file(target).unwrap();
         fs::remove_dir_all(dir).unwrap();

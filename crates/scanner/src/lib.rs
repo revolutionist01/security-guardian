@@ -1,6 +1,8 @@
 //! Read-only, on-demand scanning for Security Guardian.
 mod fs_guard;
+mod patterns;
 pub use fs_guard::scopes_overlap;
+pub use patterns::YaraEvidence;
 pub mod rules;
 pub use scan::Item;
 mod scan;
@@ -26,7 +28,7 @@ struct Failure(Verdict, &'static str);
 #[derive(Serialize)]
 pub struct Report {
     schema_version: u32,
-    pub detector: &'static str,
+    pub detector: String,
     pub rule_pack: Option<String>,
     coverage: &'static str,
     pub summary: BTreeMap<Verdict, usize>,
@@ -74,15 +76,24 @@ pub fn scan_with_pack(
     Ok(Report {
         summary,
         schema_version: 1,
-        detector: concat!("sha256/", env!("CARGO_PKG_VERSION")),
+        detector: if pack.is_some_and(|p| p.patterns.is_some()) {
+            format!(
+                "sha256/{} + yara-x/{}",
+                env!("CARGO_PKG_VERSION"),
+                yara_x::VERSION
+            )
+        } else {
+            concat!("sha256/", env!("CARGO_PKG_VERSION")).to_owned()
+        },
         rule_pack: pack.map(rules::VerifiedPack::label),
-        coverage: match pack.map(|p| p.channel) {
-            Some(rules::Channel::Demo) => {
-                "Two harmless fixture hashes only. Findings are simulations."
+        coverage: match pack {
+            Some(p) if p.channel == rules::Channel::Demo => {
+                "Two signed demo hashes and one built-in YARA-X pattern. Matches are simulations."
             }
-            Some(rules::Channel::Development) => {
-                "Exact SHA-256 matches against the pinned development rule pack only."
+            Some(p) if p.patterns.is_some() => {
+                "Exact hashes and YARA-X patterns from the signed development pack."
             }
+            Some(_) => "Exact SHA-256 matches against the pinned development rule pack only.",
             None => "Fingerprint only. No detection rules enabled.",
         },
         items,
@@ -91,13 +102,19 @@ pub fn scan_with_pack(
 
 impl Report {
     pub fn exit_code(&self) -> u8 {
-        self.summary.keys().fold(0, |code, verdict| {
-            code | match verdict {
-                Verdict::Clean => 0,
-                Verdict::Malicious | Verdict::Suspicious => 1,
-                Verdict::Error | Verdict::Skipped | Verdict::Unsupported => 2,
-            }
-        })
+        let incomplete = self
+            .items
+            .iter()
+            .any(|item| item.yara.as_ref().is_some_and(|e| e.error.is_some()));
+        self.summary
+            .keys()
+            .fold(if incomplete { 2 } else { 0 }, |code, verdict| {
+                code | match verdict {
+                    Verdict::Clean => 0,
+                    Verdict::Malicious | Verdict::Suspicious => 1,
+                    Verdict::Error | Verdict::Skipped | Verdict::Unsupported => 2,
+                }
+            })
     }
 }
 

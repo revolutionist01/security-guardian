@@ -81,7 +81,7 @@ class Worker(unittest.TestCase):
                 self.assertEqual((saved["state"], saved["finding_count"]), ("completed", 1))
                 conn = sqlite3.connect(db)
                 try:
-                    self.assertEqual(conn.execute("PRAGMA user_version").fetchone(), (2,))
+                    self.assertEqual(conn.execute("PRAGMA user_version").fetchone(), (3,))
                     self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
                 finally:
                     conn.close()
@@ -94,6 +94,31 @@ class Worker(unittest.TestCase):
         previous = self.db.read_bytes()
         self.assertIn("unknown_database_schema", self.run_worker("init-demo", code=64))
         self.assertEqual(self.db.read_bytes(), previous)
+
+    def test_v2_history_and_new_yara_evidence_survive_restart(self):
+        self.state.mkdir(mode=0o700)
+        conn = sqlite3.connect(self.db)
+        try:
+            for script in ("001_foundation.sql", "002_worker.sql"):
+                conn.executescript((ROOT / "migrations" / script).read_text(encoding="utf-8"))
+            conn.execute("INSERT INTO scan_job(id,state,rule_pack) VALUES (1,'completed','test-only/1')")
+            conn.execute("""INSERT INTO finding
+                (job_id,relative_path,verdict,reason,detector_version,sha256)
+                VALUES (1,'old.txt','Clean','no_match_in_demo_hash_set','sha256/0.1.0',?)""",
+                         ("0" * 64,))
+            conn.commit()
+        finally:
+            conn.close()
+        before = self.run_worker("report", "1")
+        self.assertNotIn("yara", before["items"][0])
+        self.run_worker("init-demo")
+        self.run_worker("activate", FIXTURES)
+        result = self.run_worker("scan", FIXTURES / "variant.txt", code=1)
+        stored = self.run_worker("report", str(result["job_id"]))
+        evidence = stored["items"][0]["yara"]
+        self.assertEqual(evidence, result["report"]["items"][0]["yara"])
+        self.assertEqual(evidence["matches"], ["SG_Demo_Training_Pattern"])
+        self.assertEqual(self.run_worker("report", "1"), before)
 
     def test_saved_report_survives_input_and_rule_changes(self):
         source = self.base / "samples"

@@ -58,6 +58,27 @@ class Scanner(unittest.TestCase):
         self.assertEqual(items["review.txt"]["rule_id"],"SG-DEMO-REVIEW")
         self.assertEqual(items["empty"]["sha256"],hashlib.sha256(b"").hexdigest())
 
+    def test_yara_matches_changed_content_across_read_boundaries(self):
+        sample = (FIXTURES / "pattern.txt").read_bytes()
+        (self.root / "original.txt").write_bytes(sample)
+        (self.root / "boundary.txt").write_bytes(b"x" * (65536 - 9) + sample)
+        shutil.copyfile(FIXTURES / "variant.txt", self.root / "variant.txt")
+        (self.root / "one-marker.txt").write_bytes(b"lesson=pattern-matching")
+        report = self.scan(self.root, 1, True)
+        self.assertEqual(report["summary"], {"Clean": 1, "Suspicious": 3})
+        hits = [i for i in report["items"] if i["verdict"] == "Suspicious"]
+        self.assertEqual(len({i["sha256"] for i in hits}), 3)
+        source_hash = hashlib.sha256((FIXTURES / "demo.yar").read_bytes()).hexdigest()
+        for hit in hits:
+            self.assertEqual(hit["reason"], "yara_pattern_match")
+            self.assertEqual(hit["rule_id"], "SG_Demo_Training_Pattern")
+            self.assertEqual(hit["yara"]["matches"], [hit["rule_id"]])
+            self.assertEqual(hit["yara"]["rules_sha256"], source_hash)
+            self.assertIsNone(hit["yara"]["error"])
+        plain = self.scan(self.root / "original.txt", 2)
+        self.assertEqual(plain["items"][0]["verdict"], "Unsupported")
+        self.assertNotIn("yara", plain["items"][0])
+
     def test_large_and_oversize(self):
         p = self.root / "large"
         content = b"abc12345" * (1024*1024)

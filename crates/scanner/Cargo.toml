@@ -12,6 +12,7 @@ hex = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 sha2 = "0.11"
+yara-x = { version = "=1.25.0", default-features = false, features = ["constant-folding", "exact-atoms", "fast-regexp"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -7,7 +7,7 @@ use std::ffi::OsStr;
 use std::io::Read;
 use std::path::Path;
 
-use crate::{Verdict, fs_guard};
+use crate::{Verdict, fs_guard, patterns::Patterns};
 
 /// Public verification key for the two harmless bundled signatures.
 pub const DEMO_ROOT: &str = include_str!("../fixtures/test-root.pub.hex");
@@ -47,8 +47,16 @@ pub(crate) struct Rule {
     sha256: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CombinedRules {
+    hashes: Vec<Rule>,
+    yara: String,
+}
+
 pub struct VerifiedPack {
     pub(crate) rules: BTreeMap<String, Rule>,
+    pub(crate) patterns: Option<Patterns>,
     pub(crate) channel: Channel,
     version: i64,
     valid_from: u64,
@@ -134,7 +142,7 @@ impl SignedPack {
             .verify_strict(&self.manifest, &sig)
             .map_err(|_| "invalid_signature")?;
         let m: Manifest = serde_json::from_slice(&self.manifest).map_err(|_| "invalid_manifest")?;
-        if m.schema != 1 || m.channel != channel.name() || m.version <= 0 {
+        if m.channel != channel.name() || m.version <= 0 {
             return Err("untrusted_pack_version");
         }
         if !(m.valid_from..m.expires_at).contains(&now) {
@@ -144,9 +152,23 @@ impl SignedPack {
         {
             return Err("payload_mismatch");
         }
-        let entries: Vec<Rule> =
-            serde_json::from_slice(&self.payload).map_err(|_| "invalid_rules")?;
-        if entries.is_empty() || entries.len() > 16384 {
+        // The v1 demo signature covers hashes only. Its companion rule is
+        // embedded in the executable, never read from the pack directory.
+        let (entries, source) = match (m.schema, channel) {
+            (1, channel) => {
+                let hashes = serde_json::from_slice(&self.payload).map_err(|_| "invalid_rules")?;
+                let source = (channel == Channel::Demo)
+                    .then(|| include_str!("../fixtures/demo.yar").to_owned());
+                (hashes, source)
+            }
+            (2, Channel::Development) => {
+                let pack: CombinedRules =
+                    serde_json::from_slice(&self.payload).map_err(|_| "invalid_rules")?;
+                (pack.hashes, Some(pack.yara))
+            }
+            _ => return Err("untrusted_pack_version"),
+        };
+        if (entries.is_empty() && m.schema == 1) || entries.len() > 16384 {
             return Err("invalid_rule_count");
         }
         let mut rules = BTreeMap::new();
@@ -172,6 +194,7 @@ impl SignedPack {
         }
         Ok(VerifiedPack {
             rules,
+            patterns: source.as_deref().map(Patterns::compile).transpose()?,
             channel,
             version: m.version,
             valid_from: m.valid_from,
