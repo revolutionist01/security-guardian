@@ -2,7 +2,7 @@
 
 ## 2026-12-17 Local Mac GUI
 
-Revision `64e5ee7` was tested on this Apple silicon Mac. The app uses AppKit, WebKit and a bundled Rust worker. There was no CI run for this local branch. The [earlier Windows job](https://github.com/revolutionist01/security-guardian/actions/runs/50041794702/job/154265576786) exercised the command-line demo at `457ccd6`. Windows GUI and Windows 11 hardware acceptance remain open.
+[Revision `64e5ee7`](https://github.com/revolutionist01/security-guardian/commit/64e5ee759981566dc3708d1f9d6984dccd7f19d6) was tested on this Apple silicon Mac. The app uses AppKit, WebKit and a bundled Rust worker. The CI workflow does not cover the macOS GUI. The [earlier Windows job](https://github.com/revolutionist01/security-guardian/actions/runs/50041794702/job/154265576786) exercised the command-line demo at `457ccd6`. Windows GUI and Windows 11 hardware acceptance remain open.
 
 - A separate local test bundle exercised the Start scan button, a repeat scan, history retrieval, one injected file target and recovery after rejecting a target overlapping the state directory. The five harmless inputs produced one simulated Malicious result, three Suspicious results, one Clean result and zero incomplete checks. Native picker interaction was not automated.
 - An offline Chromium test loaded the actual saved job into the embedded report through a test bridge. Three consecutive runs passed filtering to both YARA-X hits, expanding both rows, searching for the variant digest and filtering three Suspicious rows.

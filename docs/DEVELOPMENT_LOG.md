@@ -2,9 +2,9 @@
 
 ## 2026-12-17　Mac 课堂演示界面
 
-- 本地分支 `feat/classroom-gui` 的 `64e5ee7` 为 v1.2 第 14 节提供可操作的 macOS 演示界面。AppKit 原生窗口用 WebKit 展示控件和扫描结果，系统对话框负责选择文件和目录。每次扫描调用随包的 Rust 执行器，复用 SHA-256、YARA-X 和 SQLite。Windows 桌面客户端与正式服务接口仍待开发。
+- [界面源码 `64e5ee7`](https://github.com/revolutionist01/security-guardian/commit/64e5ee759981566dc3708d1f9d6984dccd7f19d6) 为 v1.2 第 14 节提供可操作的 macOS 演示界面。AppKit 原生窗口用 WebKit 展示控件和扫描结果，系统对话框负责选择文件和目录。每次扫描调用随包的 Rust 执行器，复用 SHA-256、YARA-X 和 SQLite。Windows 桌面客户端与正式服务接口仍待开发。
 - 在已缓存 Rust 依赖的 Mac 上运行 `desktop/macos/build.sh`，双击 `reports/Security Guardian.app`。选 **Demo set**，点 **Start scan**，再用 **YARA-X hits (2)** 查看两条模式命中。**Scan history** 重开历史作业，**Open full report** 在浏览器中打开导出的报告。应用在 `reports/.local/guardian/` 保存本地作业和导出文件。
-- 本次仅在项目内本地保存，未上传应用、作业或报告，未改动 GitHub 工作流。此前 [第 7 次 Windows 作业](https://github.com/revolutionist01/security-guardian/actions/runs/50041794702/job/154265576786) 验证了命令行演示。该作业不包含 Mac 窗口代码。
+- 仓库收录 [Mac 界面源码](../desktop/macos/)、构建脚本与验证记录。应用、扫描作业和导出的报告只保存在本地。此前 [第 7 次 Windows 作业](https://github.com/revolutionist01/security-guardian/actions/runs/50041794702/job/154265576786) 验证了命令行演示。该作业不包含 Mac 窗口代码。
 
 ## 2026-12-17　YARA-X 内容检测
 

@@ -2,6 +2,17 @@
 
 Security Guardian is a Windows-first anti-malware research project. The Rust scanner checks local files using exact SHA-256 signatures and YARA-X 1.25.0 content rules. Its foreground worker saves jobs to SQLite and exports searchable offline HTML reports. The demonstration uses two signed hash signatures and one built-in YARA-X rule on harmless text. Windows 11 hardware acceptance is pending.
 
+**[macOS desktop demo](desktop/macos/)**. On a Mac with Rust and the Xcode Command Line Tools, run these commands from the repository root. The first build downloads the locked dependencies. The app can then scan offline.
+
+```sh
+. scripts/project-env.sh
+cargo build --locked -p sg-worker
+desktop/macos/build.sh
+open "reports/Security Guardian.app"
+```
+
+Select **Demo set** and click **Start scan**. Choose **YARA-X hits (2)** and expand both worksheets to compare their hashes. **Choose file** and **Choose folder** let you scan other local inputs with the same demonstration rules. **Scan history** reopens saved results and **Open full report** opens an offline copy in your browser. The app keeps its database and exports in `reports/.local/guardian/`. The [test record](docs/TEST_REPORT.md) distinguishes local GUI checks from Windows command-line tests.
+
 **Windows x64 demo.** In the [CI runs](https://github.com/revolutionist01/security-guardian/actions/workflows/ci.yml), select a successful main build, download the Windows artifact while signed in, then extract the complete archive into a writable folder. Double-click `Run-Demo.cmd`. It runs a local scan and opens a report in your browser. Click **YARA-X hits (2)** and expand both rows. The original and revised worksheets have different SHA-256 hashes, yet both contain the two markers required by the [same rule](crates/scanner/fixtures/demo.yar).
 
 | Demo file | Expected result | Evidence |
