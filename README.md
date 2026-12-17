@@ -1,10 +1,18 @@
 # Security Guardian
 
-Security Guardian is a Windows-first anti-malware research project. Its first command-line milestone performs read-only file discovery, SHA-256 fingerprinting, and offline verification of a signed demonstration rule pack. The two included fixtures are harmless text. Each JSON report records the detection coverage and any files that could not be examined.
+Security Guardian is a Windows-first anti-malware research project. The Rust scanner reads local files, computes SHA-256 fingerprints and checks exact matches against signed rules. Its foreground worker saves jobs to SQLite and exports searchable offline HTML reports. The two bundled rules simulate matches on harmless text. Windows 11 hardware acceptance is pending.
+
+**Windows x64 demo.** In the [CI runs](https://github.com/revolutionist01/security-guardian/actions/workflows/ci.yml), select a successful main build, download the Windows artifact while signed in, then extract the complete archive into a writable folder. Double-click `Run-Demo.cmd`. It runs a local scan and opens a report in your browser. Expand a row to see the rule ID and SHA-256, or filter by verdict.
+
+| Demo file | Expected result | Evidence |
+| --- | --- | --- |
+| `known.txt` | Malicious | Simulated match on `SG-DEMO-KNOWN` |
+| `review.txt` | Suspicious | Simulated match on `SG-DEMO-REVIEW` |
+| `notes.txt` | Clean | Neither demo hash matched |
 
 面向 Windows 11 的反恶意软件研究项目。Foundation 阶段提供只读命令行工具 `sg-scan`，可扫描单个文件或目录，输出 SHA-256、检测覆盖范围和 JSON 报告。随附的签名规则包仅含两条无害测试特征。
 
-`crates/scanner/` 实现文件发现、身份复核、规则校验和扫描报告；`crates/cli/` 提供命令行入口；`migrations/` 与 `tests/` 保存 SQLite 初始模式和跨平台验收用例。
+`crates/scanner/` 实现文件发现、身份复核、规则校验和扫描报告。`crates/cli/` 提供命令行入口，`crates/worker/` 保存作业并导出报告。`migrations/` 与 `tests/` 保存数据库迁移和跨平台验收用例。
 
 ## 运行第一个扫描
 
@@ -40,7 +48,7 @@ cargo build --workspace --locked
 
 ## Windows 验证
 
-`main` 的代码变更和相关 PR 在 macOS ARM64 与 Windows Server 2022 x64 上构建并测试。主分支或手动运行的 Windows 作业成功后，可从对应运行下载开发版 `sg-scan.exe`、`sg-worker.exe` 和 `SHA256SUMS.txt`，保留 7 天。Windows 11 实机验收单独记录。[GitHub Actions](https://github.com/revolutionist01/security-guardian/actions/workflows/ci.yml)
+`main` 的代码变更和相关 PR 在 macOS ARM64 与 Windows Server 2022 x64 上构建并测试。主分支或手动运行的 Windows 作业成功后，可从对应运行下载开发包，保留 7 天。解压到本地可写目录，双击 `Run-Demo.cmd` 即可运行三个无害样本并在浏览器中查看报告。Windows 11 实机验收单独记录。[GitHub Actions](https://github.com/revolutionist01/security-guardian/actions/workflows/ci.yml)
 
 ## 保存和恢复扫描作业
 
@@ -59,3 +67,17 @@ worker="$CARGO_TARGET_DIR/debug/sg-worker"
 最后一条命令中的 1 适用于全新状态目录，重复运行时应使用报告返回的 job_id。扫描输出包含作业号和 JSON 报告。测试特征命中返回 1；全新状态目录中没有规则时，只记录文件指纹并返回 2。进程在提交结果前退出，下一次打开状态目录时，遗留的 running 作业会标记为 interrupted。
 
 使用开发者自己的规则时，可在新的专用状态目录运行 `init-key PUBLIC_KEY_HEX` 固定 Ed25519 公钥，再 `activate PACK_DIR`。开发通道名为 development，示例通道为 test-only。状态目录应由当前用户独占，并与扫描目标分开。该前台程序尚未注册为 Windows 服务。
+
+## Review a saved scan
+
+`history` lists the 20 most recent jobs, newest first. Use the job ID from the output. The example below continues the Mac example above with a fresh state directory and job 1.
+
+```sh
+"$worker" .local/demo-state history
+"$worker" .local/demo-state report 1
+"$worker" .local/demo-state report 1 --html > .local/report.html && open .local/report.html
+```
+
+Reports use the evidence saved at scan time. You can inspect a completed job after its source files change or a new rule pack becomes active. A job marked `interrupted` remains visible in history and requires a new scan. The HTML file contains relative paths, hashes and rule IDs. Share only reports from the intended demonstration files.
+
+[Verification results](docs/TEST_REPORT.md) · [Windows instructions](docs/WINDOWS_HANDOFF.md) · [Development log](docs/DEVELOPMENT_LOG.md)

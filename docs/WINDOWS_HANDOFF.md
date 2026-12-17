@@ -2,6 +2,12 @@
 
 Windows 的首要任务是从公开仓库检出正式项目，在 Windows 11 x64 上运行与 CI 相同的测试，记录机器、提交和结果。新建的项目文件均保存在本机指定的 antimw 目录。
 
+## 先运行 Windows x64 演示
+
+在 [验证成功的工作流](https://github.com/revolutionist01/security-guardian/actions/runs/49998954394) 下载开发包，或使用已经校验的本地副本。解压完整 ZIP 到 Windows 的 `antimw` 项目内独立可写目录。以普通用户双击 `Run-Demo.cmd`，它会用随包提供的无害文本和新建的普通文本运行扫描，在 `.local` 下保存独立作业库、JSON 和 HTML。每次运行都会创建新目录。
+
+预期浏览器显示三行。展开 known.txt 查看签名测试规则 SG-DEMO-KNOWN，筛选 Suspicious 查看 review.txt，再确认 notes.txt 未命中演示规则。三个文件均为无害文本。此步骤适合课堂演示，实机验收还需完成下列检查。
+
 ## 一　取得项目
 
 首次使用时，从目标父目录执行 `gh repo clone revolutionist01/security-guardian antimw`，再进入 `antimw`。已有工作树时，先确认仓库根目录、origin、当前分支和未提交修改，再 fetch 并按分支关系快进同步。若目录内有其他文件，保留它们并检查来源。

@@ -1,15 +1,33 @@
 # Foundation 验证记录
 
+## 2026-12-17 Verification summary
+
+Software revision [ef3eb8b](https://github.com/revolutionist01/security-guardian/commit/ef3eb8b9f39e3547bbde271166f79d5cef7c392e) passed [both CI jobs](https://github.com/revolutionist01/security-guardian/actions/runs/49998954394). Each row counts test cases in one environment. The Windows demo check is separate from the test counts.
+
+| Environment | Rust passed | Python passed | Skipped | Failed |
+| --- | ---: | ---: | ---: | ---: |
+| macOS ARM64, local and hosted (each) | 10 | 18 | 1 Windows ACL case | 0 |
+| Windows Server 2022 x64, hosted | 9 | 17 | 2 POSIX cases | 0 |
+| Windows 11 x64 hardware | Pending | Pending | — | — |
+
+- **Migration.** The previous worker returned exit 64 on a v1 database created with CRLF and succeeded on LF. Both variants now preserve completed jobs and findings, mark a running job interrupted and pass the foreign key check. The unrelated database remains byte-for-byte intact. [Migration run](https://github.com/revolutionist01/security-guardian/actions/runs/49998437514)
+- **Report integrity.** Automated tests remove the scanned folder before exporting the saved findings. They check the original rule context, all verdicts, job ordering and safe handling of stored text containing HTML. Exporting an interrupted job fails explicitly. Offline Chrome checks on the Mac covered search by rule and digest, filters, detail expansion, empty results, narrow layout and print rendering.
+- **Portable demo.** The Windows runner executed the packaged script and verified one simulated Malicious hit, one Suspicious hit and one Clean result. The downloaded archive matched the GitHub SHA-256 and all eight entries in its checksum manifest. Both executables are x86-64 PE files. [Windows job](https://github.com/revolutionist01/security-guardian/actions/runs/49998954394/job/154120307466)
+- **Tooling.** Local formatting, Clippy, locked builds, workflow lint and RustSec audit passed. The audit checked 85 locked packages. The scanner library and CLI also passed the x86_64-pc-windows-msvc target check. [macOS job](https://github.com/revolutionist01/security-guardian/actions/runs/49998954394/job/154120307825)
+- **Acceptance still open.** Windows 11 device testing, Defender coexistence and controlled power interruption in a disposable VM require separate evidence. The demo uses harmless text and provides no estimate of real-world detection or false-positive rates.
+
+## 2026-12-03 历史基线
+
 | 环境 | 实际结果 |
 | --- | --- |
 | 本机 macOS ARM64 | `4a9b39a` 通过 `scripts/verify.sh`。10 项 Rust 与 15 项 Python 测试通过，1 项 Windows 权限用例跳过。Cargo.lock 审计覆盖 85 个包，未命中当次公告。 |
 | Mac 上的 Windows 目标类型检查 | 首版扫描库和 CLI 已通过 x86_64-pc-windows-msvc 类型检查。 |
 | 首版 macOS 与 Windows x64 | `c279005` 的 [双平台工作流](https://github.com/revolutionist01/security-guardian/actions/runs/47080323937) 通过。 |
-| 最新托管 macOS | `4a9b39a` 的 macOS 作业通过。 |
-| 最新托管 Windows Server 2022 x64 | `4a9b39a` 构建、Clippy 和 9 项 Rust 测试通过。16 项 Python 测试中，13 项通过、2 项 POSIX 专项跳过、1 项旧库迁移失败。 |
+| 当日托管 macOS | `4a9b39a` 的 macOS 作业通过。 |
+| 当日托管 Windows Server 2022 x64 | `4a9b39a` 构建、Clippy 和 9 项 Rust 测试通过。16 项 Python 测试中，13 项通过、2 项 POSIX 专项跳过、1 项旧库迁移失败。 |
 | Windows 11 实机与隔离虚拟机 | 尚待验证。 |
 
-[最新复验记录](https://github.com/revolutionist01/security-guardian/actions/runs/47096131575) 中，前台进程被终止后的恢复、规则包激活、结果落库和 NTFS DACL 拒绝读取均已通过。失败点为 `test_v1_migration_and_foreign_db` 的已知 v1 库升级步骤，执行器返回 `unknown_database_schema` 和退出码 64。该次运行未上传 Windows 开发包。[前一次运行](https://github.com/revolutionist01/security-guardian/actions/runs/47095551551) 的 Windows Clippy 警告已在本次修正。
+[12 月 3 日复验记录](https://github.com/revolutionist01/security-guardian/actions/runs/47096131575) 中，前台进程被终止后的恢复、规则包激活、结果落库和 NTFS DACL 拒绝读取均已通过。失败点为 `test_v1_migration_and_foreign_db` 的已知 v1 库升级步骤，执行器返回 `unknown_database_schema` 和退出码 64。该次运行未上传 Windows 开发包。[前一次运行](https://github.com/revolutionist01/security-guardian/actions/runs/47095551551) 的 Windows Clippy 警告已在本次修正。
 
 ## 可复现检查
 
