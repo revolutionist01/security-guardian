@@ -56,18 +56,36 @@ jobs:
           (cd "$tools_dir" && echo "84101204e5b8013c9a8d7251766aebdef3e7fa1a3ef040cde44d65b48b8c4056  $archive.tgz" | shasum -a 256 -c -)
           tar -xzf "$tools_dir/$archive.tgz" -C "$tools_dir" "$archive/cargo-audit"
           "$tools_dir/$archive/cargo-audit" audit --file Cargo.lock
-      - name: Hash the tested Windows binaries
-        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+      - name: Verify the Windows portable demo
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "$env:CARGO_TARGET_DIR/debug/sg-scan.exe" dist/sg-scan.exe
           Copy-Item "$env:CARGO_TARGET_DIR/debug/sg-worker.exe" dist/sg-worker.exe
-          $lines = foreach ($file in 'sg-scan.exe','sg-worker.exe') {
-            $digest = (Get-FileHash "dist/$file" -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$digest  $file"
+          Copy-Item scripts/Run-Demo.cmd dist/
+          New-Item -ItemType Directory -Force dist/fixtures | Out-Null
+          foreach ($file in 'known.txt','review.txt','manifest.json','manifest.sig.hex','rules.json') {
+            Copy-Item "crates/scanner/fixtures/$file" dist/fixtures/
+          }
+          $lines = foreach ($file in Get-ChildItem dist -File -Recurse) {
+            $digest = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $relative = [IO.Path]::GetRelativePath((Resolve-Path dist).Path, $file.FullName).Replace('\','/')
+            "$digest  $relative"
           }
           Set-Content dist/SHA256SUMS.txt $lines -Encoding ascii
+          & .\dist\Run-Demo.cmd --check
+          if ($LASTEXITCODE -ne 0) { throw "Demo failed" }
+          $scan = Get-Content dist/.local/demo-*/scan.json -Raw | ConvertFrom-Json
+          $counts = $scan.report.summary
+          if ($counts.Clean -ne 1 -or $counts.Suspicious -ne 1 -or $counts.Malicious -ne 1) {
+            throw "Unexpected demo verdicts"
+          }
+          $page = Get-Content dist/.local/demo-*/report.html -Raw
+          if ($page -notmatch 'SG-DEMO-KNOWN' -or $page -notmatch 'SG-DEMO-REVIEW') {
+            throw "Saved report missing evidence"
+          }
+          Write-Host 'Windows portable demo passed'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Windows' && github.event_name != 'pull_request'
         with:
@@ -76,5 +94,7 @@ jobs:
             dist/sg-scan.exe
             dist/sg-worker.exe
             dist/SHA256SUMS.txt
+            dist/Run-Demo.cmd
+            dist/fixtures/
           if-no-files-found: error
           retention-days: 7
