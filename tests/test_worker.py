@@ -58,26 +58,41 @@ class Worker(unittest.TestCase):
         self.assertIn("payload_mismatch", self.run_worker("scan", sample, code=64))
         self.assertEqual(conn.execute("SELECT count(*) FROM scan_job").fetchone()[0], 2)
 
-    def test_v1_migration_and_foreign_db(self):
+    def test_v1_migration_preserves_jobs_with_both_line_endings(self):
+        schema = (ROOT / "migrations/001_foundation.sql").read_text(encoding="utf-8")
+        for name, newline in [("LF", "\n"), ("CRLF", "\r\n")]:
+            with self.subTest(line_endings=name):
+                self.state = self.base / name
+                self.state.mkdir(mode=0o700)
+                db = self.state / "jobs.sqlite3"
+                conn = sqlite3.connect(db)
+                try:
+                    conn.executescript(schema.replace("\n", newline))
+                    conn.execute("INSERT INTO scan_job(id,state) VALUES (8,'completed'),(9,'running')")
+                    conn.execute("""INSERT INTO finding
+                        (job_id,relative_path,verdict,reason,detector_version)
+                        VALUES (8,'old.txt','Skipped','size_limit','legacy')""")
+                    conn.commit()
+                finally:
+                    conn.close()
+                self.assertEqual(self.run_worker("status", "9")["state"], "interrupted")
+                saved = self.run_worker("status", "8")
+                self.assertEqual((saved["state"], saved["finding_count"]), ("completed", 1))
+                conn = sqlite3.connect(db)
+                try:
+                    self.assertEqual(conn.execute("PRAGMA user_version").fetchone(), (2,))
+                    self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+                finally:
+                    conn.close()
+
+    def test_foreign_v1_database_is_unchanged(self):
         self.state.mkdir(mode=0o700)
         conn = sqlite3.connect(self.db)
-        conn.executescript((ROOT / "migrations/001_foundation.sql").read_text())
-        conn.execute("INSERT INTO scan_job(id,state) VALUES (9,'running')")
-        conn.commit()
-        conn.close()
-        self.assertEqual(self.run_worker("status", "9")["state"], "interrupted")
-        conn = sqlite3.connect(self.db)
-        self.assertEqual(conn.execute("PRAGMA user_version").fetchone(), (2,))
-        conn.close()
-        self.state = self.base / "foreign"
-        self.state.mkdir(mode=0o700)
-        foreign = self.state / "jobs.sqlite3"
-        conn = sqlite3.connect(foreign)
         conn.executescript("CREATE TABLE unrelated(a); PRAGMA user_version=1;")
         conn.close()
-        previous = foreign.read_bytes()
+        previous = self.db.read_bytes()
         self.assertIn("unknown_database_schema", self.run_worker("init-demo", code=64))
-        self.assertEqual(foreign.read_bytes(), previous)
+        self.assertEqual(self.db.read_bytes(), previous)
 
     def test_killed_worker_recovers_without_partial_findings(self):
         # The durable start event precedes hashing. Four bounded sparse files keep

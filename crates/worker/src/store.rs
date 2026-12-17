@@ -226,8 +226,10 @@ fn linked(meta: &fs::Metadata) -> bool {
 }
 
 fn schema(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    // SQLite retains line endings in CREATE statements. Older Windows builds
+    // embedded CRLF, while text-mode importers typically produced LF.
     conn.prepare("SELECT sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY name")?
-        .query_map([], |r| r.get(0))?
+        .query_map([], |r| Ok(r.get::<_, String>(0)?.replace("\r\n", "\n")))?
         .collect()
 }
 

@@ -1,3 +1,4 @@
 # The test manifest signs exact bytes on both development platforms.
 crates/scanner/fixtures/* text eol=lf
 *.sh text eol=lf
+migrations/*.sql text eol=lf
