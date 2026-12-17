@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src about:; base-uri 'none'; form-action 'none'">
+<title>Security Guardian</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;flex-direction:column;background:#f3f6f8;color:#152c3c;font:15px/1.45 -apple-system,sans-serif}
+header,.row,button,.brand,.tools,.target,.status{display:flex;align-items:center}
+header{background:#112c3c;color:white;padding:16px 4%;gap:24px}
+.brand{font-size:19px;font-weight:650;letter-spacing:-.5px;gap:10px;white-space:nowrap}
+.status{margin-left:auto;font-size:13px;color:#d6ebe9;gap:8px;white-space:nowrap}
+.status:before{content:'';width:8px;height:8px;border-radius:50%;background:#6edbc8}
+select,button{font:600 14px -apple-system,sans-serif;cursor:pointer;border:1px solid #c8d6dc;border-radius:8px;background:#fff;color:#213f50;height:38px;padding:0 14px;gap:8px;white-space:nowrap}
+button:hover,select:hover{background:#ecf7f5;border-color:#418a82}
+button:disabled,select:disabled{opacity:.54;cursor:default}
+select{font-weight:500;background:#1d4052;border-color:#507082;color:white;min-width:148px;max-width:250px;color-scheme:dark}
+select:hover{background:#2a5163}
+:focus-visible{outline:3px solid #0f9dce;outline-offset:3px}
+main{background:white;border-bottom:1px solid #dce4e8;padding:20px 4%;flex:none}
+.row{gap:12px;justify-content:space-between}
+.tools{gap:8px}
+h1,h2,p{margin:0}
+h1{font-size:27px;line-height:1.23;letter-spacing:-.8px}
+h2{font-size:23px;letter-spacing:-.5px}
+.target{gap:13px;min-width:0;flex:1}
+.target div{min-width:0}
+#name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:17px}
+#description,#caption{font-size:13px;color:#526979}
+#choice{margin-top:18px;background:#f4f8f9;border:1px solid #dae6eb;padding:14px 16px;border-radius:12px}
+#choice svg:first-child{flex-shrink:0}
+.active{background:#e8f7f3;color:#056258;border-color:#7ebdb2}
+#scan{background:#086d62;color:white;border-color:#086d62;font-size:16px;font-weight:630;padding:0 23px;height:44px}
+#scan:hover{background:#05594f}
+#ready{margin:auto;text-align:center;padding:16px 30px}
+#ready p{max-width:450px;margin:8px auto;color:#526979}
+#ready svg{margin:0 auto 14px;display:block;width:230px;height:clamp(85px,22vh,178px)}
+#report{width:100%;border:0;flex:1;min-height:0}
+#resultBar{margin:16px 4% 0;font-weight:600;gap:10px}
+#resultBar span{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#export{height:32px;color:#086d62;font-size:13px}
+#error{margin:15px 4%;color:#962537;background:#fff0ee;border:1px solid #e3b3af;border-radius:9px;padding:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+@media(max-height:720px){header{padding-block:10px}main{padding-block:12px}#choice{margin-top:10px;padding-block:9px}#resultBar{margin-top:9px}}
+</style></head>
+<body>
+<header>
+<div class="brand"><svg width="27" height="31" viewBox="0 0 32 36" aria-hidden="true"><path fill="#68dfca" fill-rule="evenodd" d="M16 0 31 6V17Q31 27 16 36 1 27 1 17V6ZM16 7 7 10.5V17Q7 23 16 29 25 23 25 17V10.5Z"/></svg>Security Guardian</div>
+<div class="status">On this Mac · Read-only</div>
+<select id="history" aria-label="Scan history"><option value="">Scan history</option></select>
+</header>
+<main>
+<div class="row"><h1>File scanner</h1>
+<div class="tools">
+<button id="demo" class="active">Demo set</button><button id="file">Choose file…</button><button id="folder">Choose folder…</button>
+</div></div>
+<div class="row" id="choice">
+<div class="target"><svg viewBox="0 0 48 48" width="46" height="46" aria-hidden="true"><rect width="48" height="48" rx="11" fill="#d9f0eb"/><path d="M10 15Q10 12 13 12H21L25 16H35Q38 16 38 19V32Q38 35 35 35H13Q10 35 10 32ZM10 21H38" stroke="#056d61" stroke-width="2.2" fill="none" stroke-linejoin="round"/></svg>
+<div><strong id="name">5 harmless sample files</strong><div id="description">Demo rules · SHA-256 and YARA-X</div></div></div>
+<button id="scan"><svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path fill="currentColor" d="M1 1 13 8 1 15Z"/></svg><span id="label">Start scan</span></button>
+</div>
+</main>
+<p id="error" role="alert" hidden></p>
+<div id="ready">
+<svg viewBox="0 0 240 175" aria-hidden="true">
+<circle cx="118" cy="88" r="78" fill="#e1efef"/><circle cx="118" cy="88" r="67" stroke="#b7d6d6" stroke-dasharray="3 6" fill="none"/>
+<g transform="rotate(-10 100 84)"><rect x="63" y="30" width="84" height="111" rx="9" fill="#c4dddf" stroke="#57898e" stroke-width="2"/></g>
+<rect x="81" y="23" width="88" height="120" rx="9" fill="white" stroke="#244e60" stroke-width="2.5"/>
+<path d="M99 47h27M99 61h51M99 75h33M99 89h46M99 103h22" fill="none" stroke="#a0bac3" stroke-width="5" stroke-linecap="round"/>
+<path d="M99 47h23" stroke="#16877b" stroke-width="5" stroke-linecap="round"/>
+<circle cx="153" cy="107" r="34" fill="#e4f9f3" stroke="#173e51" stroke-width="6"/><path d="m178 132 23 22" stroke="#173e51" stroke-width="11" stroke-linecap="round"/>
+<path d="m137 107 11 11 20-23" stroke="#008371" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+<h2 id="headline">Ready to scan</h2><p id="help">Start with the five sample files or choose your own target. Demo rules simulate detections. Your files stay on this Mac.</p>
+</div>
+<div id="resultBar" class="row" hidden><span id="resultTitle"></span><button id="export">Open full report ↗</button></div>
+<iframe id="report" title="Scan results" sandbox="allow-scripts" hidden></iframe>
+<script>
+'use strict'
+const el = id => document.getElementById(id)
+const choices = ['demo','file','folder']
+let job = null
+function busy(value) {
+  document.querySelectorAll('button,select').forEach(node => node.disabled=value)
+}
+function clearReport() {
+  el('resultBar').hidden = el('report').hidden = true
+  el('report').removeAttribute('srcdoc')
+  el('error').hidden = true
+  el('ready').hidden = false
+  el('label').textContent = 'Start scan'
+  el('headline').textContent = 'Ready to scan'
+  el('help').textContent = 'Demo rules simulate detections. Your files stay on this Mac.'
+  job = null
+}
+function request(action, job) {
+  if (!choices.includes(action)) busy(true)
+  if (action==='scan' || action==='show') {
+    clearReport()
+    el('headline').textContent = action==='scan' ? 'Scanning…' : 'Loading saved results…'
+    el('help').textContent = 'Reading locally with Security Guardian.'
+  }
+  window.webkit.messageHandlers.guardian.postMessage({action,job:job||null})
+}
+function receive(data) {
+  busy(false)
+  if (data.error) {
+    if (!job) clearReport()
+    el('error').textContent = data.error.includes('scan_scope_overlaps_state_directory') ?
+      'This folder includes the scan database. Choose a narrower folder.' : data.error
+    el('error').hidden = false
+    return
+  }
+  if (data.kind) {
+    clearReport()
+    choices.forEach(id=>el(id).classList.toggle('active',id===data.kind))
+    el('name').textContent = data.name || '5 harmless sample files'
+    el('name').title = el('name').textContent
+  }
+  if (data.jobs) {
+    const list=el('history')
+    list.replaceChildren(new Option('Scan history',''))
+    for (const entry of data.jobs) {
+      const n=entry.finding_count
+      const done=entry.state==='completed'
+      const option=new Option('#'+entry.job_id+' · '+(done ? n+' result'+(n===1?'':'s') : entry.state)+' · '+entry.started_at.slice(11)+' UTC',entry.job_id)
+      option.disabled=!done
+      list.add(option)
+    }
+  }
+  if (!data.html) return
+  job=data.job
+  el('ready').hidden=true
+  el('resultBar').hidden=el('report').hidden=false
+  el('resultTitle').textContent=(data.historyView?'Saved scan':'Scan complete')+'  ·  Job #'+job
+  el('label').textContent=data.historyView?'Start scan':'Scan again'
+  const css='<style>header,.title{display:none}main{width:92%;margin:12px auto 24px}.overview{padding:13px 19px}.metric strong{font-size:27px}#bar{margin:8px 0 10px;height:6px}.tools{margin:15px 0 10px}.tools h2{font-size:18px}.grid{padding:10px 17px;grid-template-columns:minmax(0,1fr) 120px minmax(0,1.2fr) 16px}.labels{padding-block:8px}input{width:245px}#scope{font-size:13px}dl{padding:3px 17px 14px}</style>'
+  el('report').srcdoc=data.html.replace('</head>',css+'</head>')
+}
+choices.forEach(id=>el(id).onclick=()=>request(id))
+el('scan').onclick=()=>request('scan')
+el('export').onclick=()=>request('export',job)
+el('history').onchange=e=>{ if(e.target.value)request('show',Number(e.target.value));e.target.value='' }
+request('history')
+</script></body></html>
