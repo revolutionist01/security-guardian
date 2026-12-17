@@ -52,6 +52,9 @@ section { background: white; border: 1px solid var(--line); border-radius: 14px;
 #scope b { color: var(--ink) }
 .tools { flex-wrap: wrap; margin: 28px 0 12px }
 .tools h2 { margin-right: auto }
+#patterns { color: var(--accent); font-weight: 600; font-size: 14px }
+#patterns[aria-pressed=true] { color: white; background: var(--accent); border-color: var(--accent) }
+.detected { font: 600 12px/1.5 -apple-system, "Segoe UI", Arial, sans-serif; color: var(--accent); display: block }
 input { width: min(300px,100%); font-size: 14px }
 select { font-size: 14px }
 .grid { display: grid; grid-template-columns: minmax(0,1.15fr) 140px minmax(0,1fr) 16px; align-items: center; gap: 15px; padding: 16px 24px }
@@ -80,7 +83,7 @@ dl { padding: 0 24px 20px; display: grid; grid-template-columns: 105px minmax(0,
   dl { padding: 0 14px 16px; grid-template-columns: 76px minmax(0,1fr) }
   .tools h2 { width: 100% }
   input { width: 100% }
-  select { width: 100% }
+  select, #patterns { width: 100% }
 }
 @media print {
   body, header { background: white; color: black }
@@ -109,6 +112,7 @@ dl { padding: 0 24px 20px; display: grid; grid-template-columns: 105px minmax(0,
   </section>
   <div class="tools">
     <h2>File results</h2>
+    <button id="patterns" hidden aria-pressed="false">YARA-X hits</button>
     <input id="search" type="search" aria-label="Search results" placeholder="Search files, rules or SHA-256">
     <select id="filter" aria-label="Filter by verdict"><option value="">All verdicts</option></select>
   </div>
@@ -139,14 +143,22 @@ byId('job').textContent = 'Job #' + job.job_id + '  ·  ' + (job.finished_at || 
 byId('pack').textContent = 'Rule pack  ·  ' + (pack || 'None')
 document.title = 'Scan report ' + job.job_id + ' · Security Guardian'
 const scope = byId('scope')
+const patternButton = byId('patterns')
+const patternHits = items.filter(item => item.yara?.matches.length).length
+const patternErrors = items.filter(item => item.yara?.error).length
+if (items.some(item => item.yara)) {
+  patternButton.hidden = false
+  patternButton.textContent = 'YARA-X hits (' + patternHits + ')'
+}
 if (pack?.startsWith('test-only/')) {
   add(scope, 'b', 'Demonstration rules. ')
-  scope.append('Matches are simulated using two harmless text files. Clean means neither test hash matched.')
+  scope.append('The test rules flag harmless text. Clean means no enabled rule matched.')
 } else if (pack) {
   scope.textContent = 'Results reflect the rule pack used at scan time. Clean means no enabled rule matched.'
 } else {
   scope.textContent = 'Fingerprint only. No detection rules were enabled for this job.'
 }
+if (patternErrors) add(scope, 'b', ' Incomplete YARA-X checks: ' + patternErrors + '.')
 const tones = new Map([['Malicious', 'match'], ['Suspicious', 'review'], ['Clean', 'clean']])
 const groups = new Map([['match', 'Malicious'], ['review', 'Suspicious'], ['clean', 'Clean'], ['gap', 'Incomplete']])
 const counts = new Map()
@@ -177,24 +189,43 @@ const rows = items.map(item => {
   add(heading, 'bdi', item.path === '.' ? 'Selected target' : item.path.replace(/^\.[\\/]/, ''), 'file')
   const badge = add(heading, 'span', item.verdict, 'badge')
   badge.dataset.tone = tones.get(item.verdict) || 'gap'
-  add(heading, 'span', item.rule_id || item.reason, 'reason')
+  const evidence = add(heading, 'span', item.rule_id || item.reason, 'reason')
+  const patternHit = Boolean(item.yara?.matches.length)
+  const hashHit = ['demo_exact_hash_match', 'exact_hash_match'].includes(item.reason)
+  if (patternHit || hashHit) {
+    const methods = [hashHit && 'Exact SHA-256', patternHit && 'YARA-X pattern']
+    add(evidence, 'span', methods.filter(Boolean).join(' + '), 'detected')
+  }
+  if (item.yara?.error) add(evidence, 'span', 'Incomplete YARA-X check', 'detected')
   const fields = add(entry, 'dl', '')
   for (const [key, label] of Object.entries(fieldNames)) {
     add(fields, 'dt', label)
     add(add(fields, 'dd', ''), 'code', item[key] || '—')
   }
-  return {entry, verdict:item.verdict, text:Object.values(item).join(' ').toLowerCase()}
+  if (item.yara) {
+    add(fields, 'dt', 'YARA-X rules')
+    add(add(fields, 'dd', ''), 'code', item.yara.error || item.yara.matches.join(', ') || 'No match')
+    add(fields, 'dt', 'Rule digest')
+    add(add(fields, 'dd', ''), 'code', item.yara.rules_sha256)
+  }
+  return {entry, verdict:item.verdict, patternHit, text:entry.textContent.toLowerCase()}
 })
 function update() {
   const query = search.value.trim().toLowerCase()
+  const patternsOnly = patternButton.getAttribute('aria-pressed') === 'true'
   let visible = 0
   for (const row of rows) {
-    row.entry.hidden = (filter.value && row.verdict !== filter.value) || !row.text.includes(query)
+    row.entry.hidden = (patternsOnly && !row.patternHit) ||
+      (filter.value && row.verdict !== filter.value) || !row.text.includes(query)
     if (!row.entry.hidden) visible++
   }
   byId('empty').hidden = visible !== 0
   byId('count').textContent = 'Showing ' + visible + ' of ' + items.length + ' results'
 }
+patternButton.addEventListener('click', () => {
+  patternButton.setAttribute('aria-pressed', String(patternButton.getAttribute('aria-pressed') !== 'true'))
+  update()
+})
 search.addEventListener('input', update)
 filter.addEventListener('change', update)
 byId('print').addEventListener('click', () => window.print())

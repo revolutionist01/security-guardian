@@ -65,7 +65,7 @@ jobs:
           Copy-Item "$env:CARGO_TARGET_DIR/debug/sg-worker.exe" dist/sg-worker.exe
           Copy-Item scripts/Run-Demo.cmd dist/
           New-Item -ItemType Directory -Force dist/fixtures | Out-Null
-          foreach ($file in 'known.txt','review.txt','manifest.json','manifest.sig.hex','rules.json') {
+          foreach ($file in 'known.txt','review.txt','pattern.txt','variant.txt','demo.yar','manifest.json','manifest.sig.hex','rules.json') {
             Copy-Item "crates/scanner/fixtures/$file" dist/fixtures/
           }
           $lines = foreach ($file in Get-ChildItem dist -File -Recurse) {
@@ -78,11 +78,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Demo failed" }
           $scan = Get-Content dist/.local/demo-*/scan.json -Raw | ConvertFrom-Json
           $counts = $scan.report.summary
-          if ($counts.Clean -ne 1 -or $counts.Suspicious -ne 1 -or $counts.Malicious -ne 1) {
+          if ($counts.Clean -ne 1 -or $counts.Suspicious -ne 3 -or $counts.Malicious -ne 1) {
             throw "Unexpected demo verdicts"
           }
+          $hits = @($scan.report.items | Where-Object { $_.yara.matches -contains 'SG_Demo_Training_Pattern' })
+          $expectedDigest = (Get-FileHash dist/fixtures/demo.yar -Algorithm SHA256).Hash
+          if ($hits.Count -ne 2 -or $hits[0].sha256 -eq $hits[1].sha256) {
+            throw "Expected two different file hashes matching the same YARA-X rule"
+          }
+          foreach ($hit in $hits) {
+            if ($hit.yara.rules_sha256 -ne $expectedDigest -or $hit.reason -ne 'yara_pattern_match') {
+              throw "YARA-X evidence does not match the packaged rule"
+            }
+          }
           $page = Get-Content dist/.local/demo-*/report.html -Raw
-          if ($page -notmatch 'SG-DEMO-KNOWN' -or $page -notmatch 'SG-DEMO-REVIEW') {
+          if ($page -notmatch 'SG-DEMO-KNOWN' -or $page -notmatch 'SG-DEMO-REVIEW' -or $page -notmatch 'SG_Demo_Training_Pattern') {
             throw "Saved report missing evidence"
           }
           Write-Host 'Windows portable demo passed'
