@@ -4,9 +4,9 @@ Windows 的首要任务是从公开仓库检出正式项目，在 Windows 11 x64
 
 ## 先运行 Windows x64 演示
 
-在 [验证成功的工作流](https://github.com/revolutionist01/security-guardian/actions/runs/49998954394) 下载开发包，或使用已经校验的本地副本。解压完整 ZIP 到 Windows 的 `antimw` 项目内独立可写目录。以普通用户双击 `Run-Demo.cmd`，它会用随包提供的无害文本和新建的普通文本运行扫描，在 `.local` 下保存独立作业库、JSON 和 HTML。每次运行都会创建新目录。
+在 [验证成功的工作流](https://github.com/revolutionist01/security-guardian/actions/runs/50007230542) 下载开发包，或使用已经校验的本地副本。解压完整 ZIP 到 Windows 的 `antimw` 项目内独立可写目录。以普通用户双击 `Run-Demo.cmd`，它会用随包提供的无害文本和新建的普通文本运行扫描，在 `.local` 下保存独立作业库、JSON 和 HTML。每次运行都会创建新目录。
 
-预期浏览器显示三行。展开 known.txt 查看签名测试规则 SG-DEMO-KNOWN，筛选 Suspicious 查看 review.txt，再确认 notes.txt 未命中演示规则。三个文件均为无害文本。此步骤适合课堂演示，实机验收还需完成下列检查。
+预期浏览器显示五个无害文本文件，汇总为 Malicious 1、Suspicious 3、Clean 1。点击 YARA-X hits (2)，展开 pattern.txt 与 variant.txt，确认文件摘要不同，且均命中 SG_Demo_Training_Pattern。再次点击按钮查看全部文件，核实两条精确匹配和 notes.txt 的未命中结果。归档内已包含检测引擎。此步骤适合课堂演示，实机验收还需完成下列检查。
 
 ## 一　取得项目
 

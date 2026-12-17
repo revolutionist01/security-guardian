@@ -1,6 +1,22 @@
-# Foundation 验证记录
+# Security Guardian verification records
 
-## 2026-12-17 Verification summary
+## 2026-12-17 YARA-X pattern detection
+
+[Tested revision d792d99](https://github.com/revolutionist01/security-guardian/commit/d792d9927d3b7d928c0728e7a5fb083e5d71d7ed) passed [both jobs in run 50007230542](https://github.com/revolutionist01/security-guardian/actions/runs/50007230542). Each environment is counted separately. The portable demo check is additional.
+
+| Environment | Rust passed | Python passed | Failed | Skipped |
+| --- | ---: | ---: | ---: | ---: |
+| [macOS ARM64](https://github.com/revolutionist01/security-guardian/actions/runs/50007230542/job/154147621824), local and hosted, each | 12 | 20 | 0 | 1 |
+| [Windows Server 2022 x64](https://github.com/revolutionist01/security-guardian/actions/runs/50007230542/job/154147621391), hosted | 11 | 19 | 0 | 2 |
+| Windows 11 hardware | Pending | Pending | — | — |
+
+- **Pattern matching.** The integrated YARA-X 1.25.0 detector matched `SG_Demo_Training_Pattern` on the original and revised worksheets. Their SHA-256 digests begin with `a6dc471e` and `87ad52fa`. An independent local run with the YARA-X CLI reproduced both matches. Adding a line retained the match. Removing one marker cleared it.
+- **Regression tests.** A rule spanning a 64 KiB read boundary matched. A one-marker control remained Clean. Tests cover invalid and oversized source, disabled includes, timeout reporting, signed schema 2 activation, failed replacement and exact-hash priority with multiple pattern matches. SQLite v1 and v2 upgrade tests preserve historical evidence and v3 retains the engine version, rule-source digest and matched IDs after restart.
+- **Five-file demo.** Windows ran the packaged script in check mode and verified one Malicious, three Suspicious and one Clean result. Two files matched YARA-X and had distinct file hashes. The source digest matched the included demo.yar. All inputs are harmless. Offline browser checks on macOS covered the two-hit filter, search, details, empty results, narrow layout and print rendering.
+- **Build integrity.** Local verification passed formatting, Clippy, builds, tests, workflow lint and RustSec audit of 229 locked packages. The scanner and CLI also passed the x86_64-pc-windows-msvc target check. The downloaded Windows ZIP matched the GitHub artifact digest `ef197d2b04d83cd163eb603c12c3e649b0a8336ac4ca5fce00d1764e7316b466`. Both executables were x86-64 PE files. All 11 file checksums passed.
+- **Scope.** Windows 11 device testing, Defender coexistence and controlled power interruption remain open. Rules run in process with a cooperative timeout. Real-world detection and false-positive rates remain unmeasured.
+
+## 2026-12-17 Earlier hash-only verification
 
 Software revision [ef3eb8b](https://github.com/revolutionist01/security-guardian/commit/ef3eb8b9f39e3547bbde271166f79d5cef7c392e) passed [both CI jobs](https://github.com/revolutionist01/security-guardian/actions/runs/49998954394). Each row counts test cases in one environment. The Windows demo check is separate from the test counts.
 

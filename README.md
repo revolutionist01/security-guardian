@@ -1,16 +1,17 @@
 # Security Guardian
 
-Security Guardian is a Windows-first anti-malware research project. The Rust scanner reads local files, computes SHA-256 fingerprints and checks exact matches against signed rules. Its foreground worker saves jobs to SQLite and exports searchable offline HTML reports. The two bundled rules simulate matches on harmless text. Windows 11 hardware acceptance is pending.
+Security Guardian is a Windows-first anti-malware research project. The Rust scanner checks local files using exact SHA-256 signatures and YARA-X 1.25.0 content rules. Its foreground worker saves jobs to SQLite and exports searchable offline HTML reports. The demonstration uses two signed hash signatures and one built-in YARA-X rule on harmless text. Windows 11 hardware acceptance is pending.
 
-**Windows x64 demo.** In the [CI runs](https://github.com/revolutionist01/security-guardian/actions/workflows/ci.yml), select a successful main build, download the Windows artifact while signed in, then extract the complete archive into a writable folder. Double-click `Run-Demo.cmd`. It runs a local scan and opens a report in your browser. Expand a row to see the rule ID and SHA-256, or filter by verdict.
+**Windows x64 demo.** In the [CI runs](https://github.com/revolutionist01/security-guardian/actions/workflows/ci.yml), select a successful main build, download the Windows artifact while signed in, then extract the complete archive into a writable folder. Double-click `Run-Demo.cmd`. It runs a local scan and opens a report in your browser. Click **YARA-X hits (2)** and expand both rows. The original and revised worksheets have different SHA-256 hashes, yet both contain the two markers required by the [same rule](crates/scanner/fixtures/demo.yar).
 
 | Demo file | Expected result | Evidence |
 | --- | --- | --- |
 | `known.txt` | Malicious | Simulated match on `SG-DEMO-KNOWN` |
 | `review.txt` | Suspicious | Simulated match on `SG-DEMO-REVIEW` |
-| `notes.txt` | Clean | Neither demo hash matched |
+| `pattern.txt` and `variant.txt` | Suspicious | YARA-X rule `SG_Demo_Training_Pattern` |
+| `notes.txt` | Clean | No enabled rule matched |
 
-面向 Windows 11 的反恶意软件研究项目。Foundation 阶段提供只读命令行工具 `sg-scan`，可扫描单个文件或目录，输出 SHA-256、检测覆盖范围和 JSON 报告。随附的签名规则包仅含两条无害测试特征。
+面向 Windows 11 的反恶意软件研究项目。Foundation 阶段提供只读命令行工具 `sg-scan`，可扫描单个文件或目录，输出 SHA-256、检测覆盖范围和 JSON 报告。演示模式同时检查两条签名哈希规则和一条编译进程序的 YARA-X 文本规则。
 
 `crates/scanner/` 实现文件发现、身份复核、规则校验和扫描报告。`crates/cli/` 提供命令行入口，`crates/worker/` 保存作业并导出报告。`migrations/` 与 `tests/` 保存数据库迁移和跨平台验收用例。
 
@@ -46,9 +47,22 @@ cargo build --workspace --locked
 
 设计基线 v1.2（2026-11-19）及原任务书保存在主工作站的 `docs/reference/`。该目录和 `.local/` 仅在本地使用。
 
+## YARA-X content matching
+
+From the Mac project root, load the project environment and build as above. Then compare the two harmless worksheets.
+
+```sh
+"$CARGO_TARGET_DIR/debug/sg-scan" --demo-rules crates/scanner/fixtures/pattern.txt
+"$CARGO_TARGET_DIR/debug/sg-scan" --demo-rules crates/scanner/fixtures/variant.txt
+```
+
+Each returns exit code 1 with `reason=yara_pattern_match`. Inspect `items[0].yara` for the engine version, rule-source digest, matching rule IDs and any error. A standalone pattern match requests review (Suspicious). An exact hash match keeps its verdict and primary ID even when YARA-X also matches. An incomplete detector sets the incomplete exit bit. Running without rules still returns a fingerprint with Unsupported.
+
+The YARA-X library is linked into both programs. The demo pattern is embedded at build time. The copy of `demo.yar` in the ZIP is for inspection. To supply updated rules, the development channel accepts a signed schema 2 pack as described in the [architecture notes](docs/ARCHITECTURE.md). Existing schema 1 development packs remain hash-only.
+
 ## Windows 验证
 
-`main` 的代码变更和相关 PR 在 macOS ARM64 与 Windows Server 2022 x64 上构建并测试。主分支或手动运行的 Windows 作业成功后，可从对应运行下载开发包，保留 7 天。解压到本地可写目录，双击 `Run-Demo.cmd` 即可运行三个无害样本并在浏览器中查看报告。Windows 11 实机验收单独记录。[GitHub Actions](https://github.com/revolutionist01/security-guardian/actions/workflows/ci.yml)
+`main` 的代码变更和相关 PR 在 macOS ARM64 与 Windows Server 2022 x64 上构建并测试。主分支或手动运行的 Windows 作业成功后，可从对应运行下载开发包，保留 7 天。解压到本地可写目录，双击 `Run-Demo.cmd` 即可扫描五个无害文本文件并在浏览器中查看报告。Windows 11 实机验收单独记录。[GitHub Actions](https://github.com/revolutionist01/security-guardian/actions/workflows/ci.yml)
 
 ## 保存和恢复扫描作业
 
