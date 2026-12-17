@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -94,6 +95,49 @@ class Worker(unittest.TestCase):
         self.assertIn("unknown_database_schema", self.run_worker("init-demo", code=64))
         self.assertEqual(self.db.read_bytes(), previous)
 
+    def test_saved_report_survives_input_and_rule_changes(self):
+        source = self.base / "samples"
+        source.mkdir()
+        for name in ("known.txt", "review.txt"):
+            shutil.copyfile(FIXTURES / name, source / name)
+        (source / "notes.txt").write_bytes(b"ordinary text")
+        previous = self.run_worker("scan", source, code=2)
+        self.run_worker("init-demo")
+        self.run_worker("activate", FIXTURES)
+        scanned = self.run_worker("scan", source, code=1)
+        shutil.rmtree(source)
+        history = self.run_worker("history")["jobs"]
+        self.assertEqual([job["job_id"] for job in history],
+                         [scanned["job_id"], previous["job_id"]])
+        old = self.run_worker("report", str(previous["job_id"]))
+        self.assertIsNone(old["job"]["rule_pack"])
+        self.assertEqual(old["summary"], {"Unsupported": 3})
+        report = self.run_worker("report", str(scanned["job_id"]))
+        self.assertEqual(report["job"], history[0])
+        self.assertEqual(report["summary"], {"Clean": 1, "Malicious": 1, "Suspicious": 1})
+        self.assertEqual(report["items"], [
+            dict(item, detector=scanned["report"]["detector"]) for item in scanned["report"]["items"]
+        ])
+        self.assertIn("job_not_found", self.run_worker("report", "999", code=64))
+        self.assertIn("invalid_job_id", self.run_worker("report", "bad", code=64))
+
+    def test_html_preserves_untrusted_text_as_data(self):
+        job = self.run_worker("scan", FIXTURES / "known.txt", code=2)
+        job_id = str(job["job_id"])
+        # Exercise stored text even on filesystems that forbid angle brackets.
+        path = "测试</script><b>text & quotes</b>"
+        conn = sqlite3.connect(self.db)
+        conn.execute("UPDATE finding SET relative_path=?", (path,))
+        conn.commit()
+        conn.close()
+        page = subprocess.check_output([WORKER, self.state, "report", job_id, "--html"],
+                                       timeout=10).decode("utf-8")
+        self.assertNotIn(path, page)
+        embedded = re.search(r'<script type="application/json" id="data">(.*?)</script>', page)
+        self.assertIsNotNone(embedded)
+        self.assertEqual(json.loads(embedded.group(1)), self.run_worker("report", job_id))
+        self.assertEqual(json.loads(embedded.group(1))["items"][0]["path"], path)
+
     def test_killed_worker_recovers_without_partial_findings(self):
         # The durable start event precedes hashing. Four bounded sparse files keep
         # the worker busy while the parent terminates this particular child.
@@ -115,6 +159,8 @@ class Worker(unittest.TestCase):
                     child.communicate()
         status = self.run_worker("status", str(event["job_id"]))
         self.assertEqual((status["state"], status["finding_count"]), ("interrupted", 0))
+        self.assertIn("job_not_completed",
+                      self.run_worker("report", str(event["job_id"]), "--html", code=64))
         scanned = self.run_worker("scan", FIXTURES / "known.txt", code=2)
         self.assertGreater(scanned["job_id"], event["job_id"])
 

@@ -12,6 +12,19 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const FOUNDATION: &str = include_str!("../../../migrations/001_foundation.sql");
 const WORKER: &str = include_str!("../../../migrations/002_worker.sql");
 const APP_ID: i64 = 0x53474731;
+const JOB_QUERY: &str = "SELECT id, state, started_at, finished_at, rule_pack,
+    (SELECT count(*) FROM finding WHERE job_id = scan_job.id) FROM scan_job";
+
+fn job_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    Ok(json!({
+        "job_id": row.get::<_, i64>(0)?,
+        "state": row.get::<_, String>(1)?,
+        "started_at": row.get::<_, String>(2)?,
+        "finished_at": row.get::<_, Option<String>>(3)?,
+        "rule_pack": row.get::<_, Option<String>>(4)?,
+        "finding_count": row.get::<_, i64>(5)?
+    }))
+}
 
 pub struct Store {
     conn: Connection,
@@ -205,11 +218,49 @@ impl Store {
     }
 
     pub fn status(&self, job: i64) -> Result<Value> {
-        Ok(self.conn.query_row("SELECT state,started_at,finished_at,rule_pack,(SELECT count(*) FROM finding WHERE job_id=?1) FROM scan_job WHERE id=?1",[job],|r|
-            Ok(json!({"job_id":job,"state":r.get::<_,String>(0)?,"started_at":r.get::<_,String>(1)?,
-                "finished_at":r.get::<_,Option<String>>(2)?,"rule_pack":r.get::<_,Option<String>>(3)?,
-                "finding_count":r.get::<_,i64>(4)?}))
-        ).optional()?.ok_or("job_not_found")?)
+        let query = format!("{JOB_QUERY} WHERE id = ?1");
+        self.conn
+            .query_row(&query, [job], job_record)
+            .optional()?
+            .ok_or_else(|| "job_not_found".into())
+    }
+
+    pub fn history(&self) -> Result<Value> {
+        let query = format!("{JOB_QUERY} ORDER BY id DESC LIMIT 20");
+        let mut stmt = self.conn.prepare(&query)?;
+        let jobs = stmt
+            .query_map([], job_record)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(json!({"jobs": jobs}))
+    }
+
+    pub fn report(&self, id: i64) -> Result<Value> {
+        // Read the evidence recorded for this job, even if the original files
+        // or the currently active rule pack have changed since the scan.
+        let job = self.status(id)?;
+        if job["state"] != "completed" {
+            return Err("job_not_completed".into());
+        }
+        let mut stmt = self.conn.prepare(
+            "SELECT relative_path, verdict, reason, detector_version, sha256, rule_id
+             FROM finding WHERE job_id = ?1 ORDER BY id",
+        )?;
+        let mut rows = stmt.query([id])?;
+        let mut summary = std::collections::BTreeMap::<String, usize>::new();
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            let verdict: String = row.get(1)?;
+            items.push(json!({
+                "path": row.get::<_, String>(0)?,
+                "verdict": verdict,
+                "reason": row.get::<_, String>(2)?,
+                "detector": row.get::<_, String>(3)?,
+                "sha256": row.get::<_, Option<String>>(4)?,
+                "rule_id": row.get::<_, Option<String>>(5)?
+            }));
+            *summary.entry(verdict).or_default() += 1;
+        }
+        Ok(json!({"schema_version": 1, "job": job, "summary": summary, "items": items}))
     }
 }
 
